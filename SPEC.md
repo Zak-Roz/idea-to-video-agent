@@ -1,0 +1,368 @@
+# SPEC: idea-to-video agent (PoC)
+
+Status: draft v0.1, 2026-12-08. Provider behaviour in section 11 is unverified
+until a live spike is run (no API key yet). Everything else is the contract the
+implementation is tested against.
+
+## 1. Purpose
+
+One command takes a short idea and produces a vertical video of 8 to 30 seconds
+in which a character says one line on camera, word for word. The run is fully
+automatic. When the pipeline cannot show that the result meets the
+requirements, it stops with a report; it never delivers a weaker video instead.
+
+## 2. Requirements
+
+| ID | Requirement | Source |
+|----|-------------|--------|
+| R1 | Input is an idea of 1 to 3 sentences of text | Task, part 4 |
+| R2 | Output is one video file, 8 to 30 seconds long | Task, part 4 |
+| R3 | One command, no manual steps | Task, part 4 |
+| R4 | One or two shots joined into the final file | Task, part 4 |
+| R5 | Audio is mandatory; the line is spoken verbatim, with no paraphrasing by any model | Task, part 4 |
+| R6 | The line may be given in the input or written by the script step; both must work | Holywater clarification, 2026-12-08 |
+| R7 | The character speaks the line on camera with lip movement; voice-over may add to it but cannot replace it | Holywater clarification, 2026-12-08 |
+| R8 | The line is pronounced correctly, with correct stress | Holywater clarification, 2026-12-08 |
+| R9 | English only, for now | Holywater clarification, 2026-12-08 |
+
+## 3. Command line
+
+```bash
+npm run generate -- "<idea>" [--resume <runId>] [--max-cost <usd>] [--quality draft|final]
+```
+
+On success the command prints the path to `final.mp4`, its duration and the
+total cost. On failure it prints the failed gate, the path to the report and
+the exact command to resume.
+
+| Exit code | Meaning |
+|-----------|---------|
+| 0 | Video produced and every hard gate passed |
+| 1 | A hard gate still failed after all retries and fallbacks |
+| 2 | Invalid input or environment (bad idea, line too long, missing key, missing ffmpeg, unknown model) |
+| 3 | The cost cap would be exceeded |
+
+Input rules:
+
+- The idea is non-empty English text of at most 600 characters.
+- A quoted span marks the line. Accepted quotes: `"…"`, `“…”`, `«…»`. Single
+  quotes are not delimiters because they collide with apostrophes.
+- Zero quoted spans: the script step writes the line (section 6).
+- One quoted span: that text is the line.
+- More than one quoted span: exit 2 with a message asking for exactly one.
+- The line has 1 to 45 words.
+
+## 4. Pipeline
+
+| # | Stage | Uses | Produces | Hard gate |
+|---|-------|------|----------|-----------|
+| 1 | intake | no model | `Brief`, and `Line` when quoted | input rules |
+| 2 | script | LLM | `Script`, and `Line` when generated | schema, shot rules, pronunciation lint |
+| 3 | speech | TTS, STT | `SpeechTake` | verbatim, truncation, length |
+| 4 | keyframes | image model, vision judge | one `Keyframe` per shot | size, face, no text in frame |
+| 5 | shots | video models, vision judge | one `ShotClip` per shot | duration, black and frozen frames, lip activity |
+| 6 | assemble | ffmpeg | `Timeline`, `final.mp4` | none (deterministic) |
+| 7 | final-qc | ffprobe, STT | `QcReport` | format, duration, loudness, verbatim |
+| 8 | report | no model | `manifest.json` | none |
+
+Two shots, in this order:
+
+1. `establishing`: silent, 3 to 8 seconds, sets the scene.
+2. `dialogue`: the character says the line on camera.
+
+Cheap artifacts are checked before expensive ones are made: the speech take and
+the keyframes must pass before any video is generated.
+
+## 5. Artifacts
+
+All artifacts are JSON validated by Zod schemas; media files are referenced by
+path and hash, never embedded. Key fields:
+
+```ts
+type Line      = { id: string; text: string; sha256: string; source: "quoted" | "generated" };
+type Brief     = { runId: string; idea: string; line: Line | null; language: "en" };
+type Script    = { logline: string;
+                   character: { description: string; voice: string };
+                   setting: string; style: string;
+                   shots: [EstablishingShot, DialogueShot] };
+type EstablishingShot = { id: string; kind: "establishing"; action: string; camera: string };
+type DialogueShot     = { id: string; kind: "dialogue"; action: string; camera: string;
+                          emotion: string; lineId: string };
+type MediaRef  = { path: string; sha256: string; bytes: number; model: string;
+                   remoteUrl?: string; remoteUrlExpiresAt?: string };
+type SpeechTake = { attempt: number; audio: MediaRef; paddedAudio: MediaRef;
+                    speechSec: number; paddedSec: number; voice: string;
+                    transcripts: { model: string; text: string; words: Word[] }[] };
+type Keyframe  = { shotId: string; attempt: number; image: MediaRef; prompt: string };
+type ShotClip  = { shotId: string; attempt: number; video: MediaRef; durationSec: number };
+type Timeline  = { width: 720; height: 1280; fps: 30;
+                   clips: { shotId: string; src: string; startSec: number; durationSec: number }[];
+                   audio: { src: string; startSec: number }[] };
+type GateResult = { gate: string; stage: string; attempt: number; hard: boolean;
+                    verdict: "pass" | "fail" | "warn"; details: string; evidence: string[] };
+type CostEntry = { stage: string; model: string; usd: number; source: "reported" | "estimated" };
+type Manifest  = { runId: string; status: "passed" | "failed" | "invalid_input" | "budget_exceeded";
+                   idea: string; line: Line | null; models: Record<string, string>;
+                   stages: { name: string; attempts: number; durationMs: number; gates: GateResult[] }[];
+                   artifacts: MediaRef[]; cost: { totalUsd: number; entries: CostEntry[] };
+                   final?: { path: string; durationSec: number };
+                   failure?: { stage: string; gate: string; message: string; resumeCommand: string } };
+```
+
+## 6. The line
+
+The line is the one thing no model may change.
+
+- It is created once, at intake (quoted) or at the script stage (generated),
+  written to `line.json`, and never rewritten.
+- In quoted mode no model output schema has a field that could carry line
+  text. Models may read the line; they refer to it only by `lineId`.
+- In generated mode the script schema has one `line` field. Its value is frozen
+  the moment the script passes its gate.
+- The text sent to TTS is byte-identical to `Line.text`. The pipeline asserts
+  that its SHA-256 equals `Line.sha256` and records the check.
+- A generated line has 6 to 20 words and must pass the pronunciation lint with
+  no findings.
+
+Pronunciation lint (deterministic, runs on the line text):
+
+- digits and symbols such as `%`, `$`, `&`;
+- all-caps abbreviations;
+- words from a bundled list of English heteronyms whose stress or sound depends
+  on meaning (`record`, `present`, `lead`, `read`, `live`, `content`, ...).
+
+For a generated line any finding sends the script back for regeneration with
+the findings attached. For a quoted line the text is never changed; findings
+are recorded as warnings and passed to the pronunciation judge.
+
+## 7. Gates
+
+Hard gates block the run. Soft checks are recorded and may trigger one retry,
+but never fail the run on their own.
+
+### 7.1 Speech (hard)
+
+- **Verbatim.** The take is transcribed by two independent recognizers, with no
+  prompt, hint or key terms. Reference and transcript go through the same
+  normalizer: NFKC, lower case, unified apostrophes, punctuation removed,
+  hyphens to spaces, integers to words, whitespace collapsed. The take passes
+  when both token sequences equal the reference exactly. When the two
+  recognizers disagree, a third is consulted and two exact matches out of three
+  pass. Contractions are not expanded: `don't` and `do not` are different.
+- **Truncation.** The last word ends at least 0.15 s before the end of the raw
+  take.
+- **Length.** The padded take (0.3 s lead-in, raw take, 0.5 s tail) is at most
+  26 s. A longer take means the line cannot fit in 30 s: exit 2.
+
+### 7.2 Pronunciation (soft)
+
+An audio-capable model listens to the take with the line text and the lint
+warnings and answers yes, no or unsure to "is any word mispronounced or
+stressed wrongly?". `no` passes, `unsure` is recorded as a warning, and `yes`
+triggers one new take. The answer is recorded in every case.
+
+Known limit: this does not reliably verify stress. A production version would
+compare recognized phonemes with dictionary pronunciations and sample takes for
+human review.
+
+### 7.3 Keyframes (hard)
+
+- Deterministic: image is 9:16 within 1% and at least 720 x 1280.
+- Vision judge, binary questions, a different model family from the one that
+  generated the image: exactly one person is the clear subject; no rendered
+  text, captions, watermark or interface; matches the character and setting;
+  no obvious anatomical defects. For the dialogue keyframe also: the face is
+  fully visible, roughly frontal, mouth closed.
+- Any `no` fails. `unsure` fails on the face questions and warns on the rest.
+
+### 7.4 Shot clips (hard)
+
+- Both clips: a video stream exists, aspect ratio 9:16 within 1%, no black
+  segment longer than 0.5 s, the clip is not frozen from start to end.
+- Establishing clip: duration within 0.5 s of the request.
+- Dialogue clip: duration at least the padded take minus 0.1 s; no freeze
+  longer than 1.0 s inside the speech interval.
+- **Lip activity.** Frames sampled at 8 fps or more inside the speech interval
+  go to the vision judge: is the same person's face visible throughout, and
+  does the mouth shape clearly change between frames? `no` fails. `unsure` gets
+  one denser re-check and then fails.
+
+Known limit: this proves the character is talking, not that the lip movement
+is well synchronized. A production version would add a sync metric.
+
+### 7.5 Final file (hard)
+
+- Container mp4; one H.264 video stream, yuv420p, 720 x 1280, 30 fps; one AAC
+  audio stream; audio and video durations differ by at most 0.1 s.
+- Duration is between 8.0 and 30.0 s.
+- Integrated loudness is -14 LUFS within 1.5; true peak at most -1 dBTP.
+- Both recognizers transcribe the final audio track; the normalized transcript
+  equals the line exactly. This also proves there is no stray speech elsewhere.
+- The recognized speech lies inside the dialogue shot's interval, within 0.1 s.
+
+## 8. Failure policy
+
+| Stage | Attempts | What changes between attempts | Fallback | When exhausted |
+|-------|----------|-------------------------------|----------|----------------|
+| script | 3 | gate findings are fed back | none | exit 1 |
+| speech | 3 | new take; third attempt uses another voice | none | exit 1 |
+| keyframes | 3 per shot | judge findings are fed back | none | exit 1 |
+| dialogue clip | 2 on primary, 1 on fallback | new generation | second audio-driven model | exit 1 |
+| establishing clip | 2 on primary, 1 on fallback | new generation | second video model | exit 1 |
+| assemble, final-qc | 2 | rebuild from `Timeline` | none | exit 1 |
+
+- Transport errors (timeouts, 429, 5xx) are retried up to 3 times per call with
+  exponential backoff and jitter, honouring `Retry-After`. They do not count as
+  attempts.
+- A video job that has not finished in 10 minutes counts as a failed attempt.
+- There is no degraded output. In particular the pipeline never falls back to
+  voice-over for the line (R7).
+- OpenRouter does not fall back between providers for video; the pipeline does
+  it explicitly as in the table.
+
+## 9. State, storage, resume
+
+```
+runs/<runId>/
+  input.json  line.json  script.json
+  speech/take-<n>.<ext>  speech/take-<n>.padded.wav  speech/take-<n>.<model>.json
+  keyframes/<shotId>-<n>.png
+  clips/<shotId>-<n>.mp4
+  timeline.json  final.mp4  qc.json
+  manifest.json  events.jsonl  checkpoints.sqlite
+.cache/artifacts/<sha256>/...
+```
+
+- `runId` is a timestamp plus a short hash, for example `20261208-113000-ab12cd`.
+- Every remote output is downloaded as soon as it is ready. Signed URLs expire
+  and are never the source of truth.
+- The graph state holds paths and hashes, never media bytes.
+- LangGraph checkpoints go to `checkpoints.sqlite` with `thread_id = runId`.
+  `--resume <runId>` continues from the last checkpoint.
+- Every paid call goes through an artifact cache keyed by the hash of stage
+  name, stage version, model, parameters, attempt number and input hashes. A
+  replayed or resumed node hits the cache instead of paying again.
+- `events.jsonl` has one line per event (stage start and end, attempt, gate,
+  cost, error) with timestamps and durations. Secrets never appear in it.
+
+Human in the loop: none in this PoC (R3). The failure report is the hand-off
+point: it names the failed gate, lists the evidence files and gives the resume
+command.
+
+## 10. Cost control
+
+- Every provider call appends a `CostEntry`, taken from the API's reported
+  usage when available and otherwise estimated from catalog prices.
+- Before each paid call the pipeline checks that the amount spent plus the
+  estimate for the call stays within `--max-cost` (default 3.00 USD). If not,
+  it stops with exit 3 and a manifest of status `budget_exceeded`.
+- `--quality draft` (default) uses the lowest resolution each video model
+  offers; `final` uses 720p or better. Final output is 720 x 1280 either way.
+
+## 11. Providers and models
+
+One gateway, OpenRouter, one key: `OPENROUTER_API_KEY`. Model slugs live in a
+single config module. Defaults:
+
+| Role | Default | Fallback |
+|------|---------|----------|
+| script | `anthropic/claude-sonnet-5.5` | none |
+| vision and audio judge | `google/gemini-3.5-flash` | none |
+| speech | `elevenlabs/eleven-v3` | none |
+| recognizers | `elevenlabs/scribe-v2`, `openai/whisper-large-v3` | tie-break: `assemblyai/universal-3-6-pro` |
+| keyframes | `google/gemini-nano-banana-2.1` | none |
+| dialogue clip | `heygen/avatar-iv` | `heygen/heygen-avatar-6-turbo` |
+| establishing clip | `x-ai/grok-imagine-video-1.5-lite` | `alibaba/wan-3.0` |
+
+Preflight, before any paid call: the key is present, ffmpeg 6 or newer is on
+`PATH`, and every configured slug exists in OpenRouter's public catalogs
+(`/api/v1/models`, `/videos/models`, `/audio/speech/models`,
+`/audio/transcriptions/models`, `/images/models`). A missing slug is exit 2
+naming the slug.
+
+To verify in the live spike before this section is final:
+
+- V1. How the audio-driven model takes the image and audio (URL, data URL) and
+  the longest audio it accepts.
+- V2. That a 9:16 image yields a 9:16 clip whose length follows the audio.
+- V3. Speech: how a voice is chosen, how takes are varied, the output formats.
+- V4. Recognizers: word timestamps in both responses.
+- V5. Keyframes: aspect-ratio control and reference-image input, so the
+  establishing keyframe can reuse the character from the dialogue keyframe.
+- V6. Where each response reports cost.
+- V7. Video job polling, result retention and rate limits.
+
+The implementing agent must read the live documentation index
+(`https://openrouter.ai/docs/llms.txt`) for request formats and must not rely
+on remembered API shapes.
+
+## 12. Architecture constraints
+
+- TypeScript in strict mode, ESM, Node 22.9 or newer.
+- Orchestration with LangGraph.js: one node per stage, conditional edges for
+  retries and fallbacks, attempt counters in the state, SQLite checkpointer.
+- Each stage is a plain function from input artifacts to an output artifact
+  and is unit-testable without the graph.
+- Providers sit behind capability interfaces (`LlmProvider`, `TtsProvider`,
+  `SttProvider`, `ImageProvider`, `VideoProvider`) with two implementations:
+  OpenRouter and a deterministic fake for offline tests.
+- Zod schemas are the single source of truth for artifacts and for structured
+  model output.
+- ffmpeg and ffprobe are run with argument arrays, never through a shell
+  string. User text never reaches a shell.
+- The key is read from the environment only and is never logged or written to
+  any artifact.
+
+## 13. Acceptance criteria
+
+Offline criteria run with no network and no key, using the fake providers and
+tiny media synthesized by ffmpeg. They are the gate for every change.
+
+| ID | Criterion | Covers |
+|----|-----------|--------|
+| AC-01 | Line extraction handles each quote style, no quotes, and rejects more than one quoted span with exit 2 | R1, R6 |
+| AC-02 | In quoted mode the text received by the TTS provider is byte-identical to the quoted span, and no model output schema can carry line text | R5 |
+| AC-03 | In generated mode the line is frozen after the script gate and a lint finding causes regeneration, at most 3 attempts | R5, R6, R8 |
+| AC-04 | The normalizer and comparison pass a table of cases: punctuation, case, apostrophes, numbers; insertions, deletions, substitutions and contraction changes are detected | R5 |
+| AC-05 | Verbatim gate: two exact matches pass; a disagreement consults the third recognizer; two of three pass; otherwise a new take; three failed takes end the run with exit 1 and a report | R5 |
+| AC-06 | A take whose last word ends too close to the end fails the truncation gate | R5 |
+| AC-07 | The establishing duration is planned so the total is within 8 to 30 s, and a take that cannot fit ends with exit 2 | R2 |
+| AC-08 | Dialogue clip: failure on the primary model leads to a retry, then the fallback, then exit 1. `final.mp4` exists only when the lip-activity gate passed | R7 |
+| AC-09 | Assembly from fake clips yields an mp4 that passes every deterministic check in 7.5, with the speech starting at the dialogue shot's offset | R2, R4 |
+| AC-10 | Final QC fails on each of: wrong duration, missing audio, wrong aspect ratio, transcript mismatch | R2, R5 |
+| AC-11 | A run interrupted after the speech stage and resumed does not call the providers again for finished stages | R3 |
+| AC-12 | A second identical run makes no paid calls | cost |
+| AC-13 | Exceeding the cost cap stops the run before the call with exit 3 and status `budget_exceeded` | cost |
+| AC-14 | `manifest.json` and `events.jsonl` are schema-valid, list every gate, attempt and cost, and contain no secret | reporting |
+| AC-15 | Preflight exits 2 for a missing key, a missing ffmpeg and an unknown model slug | R3 |
+| AC-16 | Typecheck and lint pass | quality |
+
+Live criteria need the key and spend money. They run on request, under the
+cost cap.
+
+| ID | Criterion | Covers |
+|----|-----------|--------|
+| AC-L1 | An idea with a quoted line yields a `final.mp4` that passes every hard gate in one invocation | R1 to R9 |
+| AC-L2 | An idea with no quoted line yields the same | R6 |
+| AC-L3 | Each passing run costs at most 3 USD at draft quality, and the cost is recorded | cost |
+| AC-L4 | A person watches both sample videos and confirms: the line is exact and clearly pronounced, the mouth moves with the speech, no text artifacts | R5, R7, R8 |
+
+`npm run eval:live` runs a small golden set of ideas (`evals/golden.jsonl`) and
+writes pass rate, attempts per stage, cost and duration to
+`evals/results/<timestamp>.json`, so two versions of the pipeline can be
+compared.
+
+## 14. Non-goals
+
+Several characters or lines; languages other than English; music, ambience and
+sound effects; burned-in captions; transitions; a web interface; cloud storage
+and queues; an approval interface for a human reviewer; lip-sync quality
+scoring; phoneme-level pronunciation checks; external tracing services.
+
+## 15. Open items
+
+- Section 11, V1 to V7: resolved by the live spike once a key is available.
+- Whether the lip-activity check uses a sheet of sampled frames or native video
+  input to the judge.
+- The choice of the third recognizer; it must not be a model that rewrites
+  unclear speech into plausible text.
