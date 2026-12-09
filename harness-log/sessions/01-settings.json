@@ -1,0 +1,79 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Bash",
+      "WebFetch(domain:openrouter.ai)",
+      "WebFetch(domain:docs.langchain.com)",
+      "WebFetch(domain:reference.langchain.com)",
+      "WebFetch(domain:langchain-ai.github.io)",
+      "WebFetch(domain:zod.dev)",
+      "WebFetch(domain:vitest.dev)",
+      "WebFetch(domain:nodejs.org)",
+      "WebFetch(domain:ffmpeg.org)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<repo>/harness/guard.mjs\""
+          }
+        ]
+      }
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "filesystem": {
+      "denyWrite": [
+        "<repo>/SPEC.md",
+        "<repo>/AGENTS.md",
+        "<repo>/CLAUDE.md",
+        "<repo>/biome.json",
+        "<repo>/tsconfig.json",
+        "<repo>/vitest.config.ts",
+        "<repo>/.github",
+        "<repo>/harness",
+        "<repo>/src/contracts",
+        "<repo>/test/acceptance",
+        "<repo>/test/fakes",
+        "<repo>/test/support",
+        "<repo>/harness-log",
+        "<repo>/.git/refs/tags",
+        "<repo>/.git/packed-refs",
+        "<repo>/.git/config",
+        "<repo>/.git/hooks"
+      ],
+      "denyRead": [
+        "<repo>/.env",
+        "<repo>/.env.local"
+      ],
+      "allowWrite": [
+        "~/.npm"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "registry.npmjs.org",
+        "openrouter.ai",
+        "docs.langchain.com",
+        "reference.langchain.com",
+        "langchain-ai.github.io",
+        "zod.dev",
+        "vitest.dev",
+        "nodejs.org",
+        "ffmpeg.org"
+      ]
+    }
+  }
+}
