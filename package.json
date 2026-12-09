@@ -7,15 +7,29 @@
     "node": ">=22.9"
   },
   "scripts": {
-    "check:openrouter": "node --env-file-if-exists=.env --import tsx scripts/check-openrouter.ts",
-    "typecheck": "tsc --noEmit"
+    "generate": "node --env-file-if-exists=.env --import tsx src/cli.ts",
+    "verify": "node --import tsx harness/verify.ts",
+    "agent:build": "node --import tsx harness/run.ts",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "check:openrouter": "node --env-file-if-exists=.env --import tsx scripts/check-openrouter.ts"
   },
   "dependencies": {
-    "@openrouter/sdk": "^1.5.193"
+    "@langchain/core": "^1.5.3",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/langgraph-checkpoint-sqlite": "^1.1.1",
+    "@openrouter/sdk": "^1.5.193",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "esbuild@0.28.2": true
   }
 }

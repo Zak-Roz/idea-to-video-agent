@@ -10,7 +10,7 @@ const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
 const REQUEST_TIMEOUT_MS = 60_000;
 
 async function main(): Promise<number> {
-  const apiKey = process.env["OPENROUTER_API_KEY"]?.trim();
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     console.error(
       "OPENROUTER_API_KEY is not set.\n" +
@@ -20,7 +20,7 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  const model = process.env["OPENROUTER_CHECK_MODEL"]?.trim() || DEFAULT_MODEL;
+  const model = process.env.OPENROUTER_CHECK_MODEL?.trim() || DEFAULT_MODEL;
   const client = new OpenRouter({ apiKey });
 
   const response = await client.responses.send(
