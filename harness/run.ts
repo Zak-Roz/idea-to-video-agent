@@ -316,7 +316,9 @@ async function agentSession(
   });
 
   let discarded = await inspect(headBefore, tagBefore, `harness-log/sessions/${pad(session)}-`);
-  if (discarded === null && !outcome.sandboxed && !options.allowUnsandboxed) {
+  if (discarded === null && outcome.result === "no_result") {
+    discarded = "the agent did not start or ended without a result";
+  } else if (discarded === null && !outcome.sandboxed && !options.allowUnsandboxed) {
     discarded = "the session did not run inside the sandbox";
   }
   if (discarded !== null) {

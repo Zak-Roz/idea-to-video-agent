@@ -59,7 +59,12 @@ function tail(text: string, lines: number): string {
 }
 
 function firstLine(text: string): string {
-  return (text.trim().split("\n")[0] ?? "").slice(0, 300);
+  return (text.trim().split("\n")[0] ?? "").slice(0, 200);
+}
+
+/** "suite name test name: Error: message" without the repeated suite name. */
+function failureOf(test: { fullName: string; failureMessages: string[] }): string {
+  return `${test.fullName}: ${firstLine(test.failureMessages[0] ?? "")}`.slice(0, 260);
 }
 
 async function hasTests(dir: string): Promise<boolean> {
@@ -102,7 +107,7 @@ function summarize(run: VitestRun): { ok: boolean; detail: string } {
   }
   const first = failed[0];
   const reason = first
-    ? `${first.fullName}: ${firstLine(first.failureMessages[0] ?? "")}`
+    ? failureOf(first)
     : firstLine(brokenFiles[0]?.message ?? "a test file failed to load");
   return { ok: false, detail: `${failed.length} of ${tests.length} tests failed. ${reason}` };
 }
@@ -124,11 +129,7 @@ function criterionOf(file: VitestFile): CriterionResult | null {
     ok,
     tests: file.assertionResults.length,
     failed: file.assertionResults.length - passed.length,
-    firstFailure: ok
-      ? null
-      : first
-        ? `${first.fullName}: ${firstLine(first.failureMessages[0] ?? "")}`
-        : firstLine(file.message || "did not run"),
+    firstFailure: ok ? null : first ? failureOf(first) : firstLine(file.message || "did not run"),
   };
 }
 
