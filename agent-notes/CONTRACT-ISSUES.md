@@ -18,3 +18,6 @@ instead.
   sandbox, where `/tmp` is writable, so the criterion should pass there.
   Suggested fix: pass `TMPDIR: process.env.TMPDIR ?? tmpdir()` to the child.
   The agent changed nothing.
+
+- **Update, session 5:** the AC-15 command-line case now passes inside the
+  session sandbox too (contract v2 fixed the test). Nothing open.

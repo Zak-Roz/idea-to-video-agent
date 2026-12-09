@@ -87,3 +87,45 @@ each: the choice, the reason, the section of `SPEC.md` it concerns.
   that still exists, so media from a stage that failed after writing is listed
   and every entry matches the bytes on disk. The extra file is not in the
   section 9 layout; it is bookkeeping like `events.jsonl`. (5, 9)
+
+### Session 5 (owner review of 2026-12-09, SPEC v0.4)
+
+- **How `--resume` works.** A crashed run has a pending LangGraph checkpoint and
+  simply continues (`invoke(null)`). A run that ended (manifest written) on a
+  failed gate or the cost cap is rewound: `runGraph` calls `updateState` with
+  `outcome: null` *as* the node before the failed stage (`REWIND_AS` in
+  `graph/pipeline.ts`), so that node's edge picks the failed stage next, and the
+  graph runs on from there. Passed and invalid runs are left alone. (3, 8)
+- **Extra attempts after a failed gate are "rounds".** `options.rounds` = 1 +
+  the number of `run_end` events with status `failed` in `events.jsonl` (a
+  crash writes none, so a crash inside a resumed run does not add a round). Each
+  stage allows `ATTEMPTS.x * rounds` attempts (`ctx.allowed`) and always starts
+  at attempt 1: the earlier attempts replay from the cache for free and fail
+  again, then new attempt numbers are new generations. Simpler than storing a
+  per-stage offset, and it re-records the earlier gates (the manifest lists
+  them twice). Clip plans repeat the whole set: P, P, F, P, P, F. (8)
+- **A resume after `assemble`/`final-qc` rewinds to just after `shots`** and
+  adds one to `assembleAttempt`, so the file is rebuilt. (8)
+- **`--max-cost` and `--quality` given with `--resume` are written back to
+  `input.json`**, so a later resume uses the latest cap. The resume command after
+  the cost cap names twice the old cap. (3)
+- **How `--fresh` works.** Every cache entry records the run id that paid for it
+  (`writer` in `entry.json`). A fresh run (`options.fresh` in `input.json`, so it
+  survives a crash and resume) reads only entries whose writer is itself, and its
+  writes replace older entries, so the next plain run replays it. (9)
+- **Judges** go through `core/judge.ts` `askJudge`: up to `ATTEMPTS.judgeAsks`
+  asks with the same cache key. An off-schema answer is paid for but not cached
+  (`cacheable` in `RunContext.paid`, applied to every LLM call, the script
+  model's included), and a failed call is never cached, so the next ask is a new
+  call. No verdict on a hard judge: the gate is recorded as `fail` and the stage
+  ends at once (no replacement). The pronunciation judge records `warn`. (7.6)
+- **Gateway result fetching** (`fetchAccepted` in the gateway): after a request
+  is accepted, polls, video downloads and image-link downloads are retried
+  `ATTEMPTS.transportRetries` times with `backoffMs`, then fail as `timeout`. A
+  non-transient failure while fetching is also a `timeout`. A speech body
+  (stream of the accepted request) cannot be fetched again, so a failure reading
+  it is a `timeout` at once. `OpenRouterOptions.fetcher` replaces the network,
+  for the SDK and for downloads. (8)
+- **Tool time limit**: `runProcess` takes `timeoutMs` (default
+  `LIMITS.toolTimeoutSec`), kills with SIGKILL and rejects with `ToolTimeout`, a
+  plain `Error` subclass whose message names the program and the limit. (8)

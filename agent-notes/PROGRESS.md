@@ -4,6 +4,36 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 5 (SPEC v0.4, owner review of 2026-12-09)
+
+**Done.** `npm run verify` passes, 21 of 21.
+
+- AC-19 `--resume` after a failed gate or the cost cap, AC-20 `--fresh`,
+  AC-21 judges asked again without a verdict. How each works is written down in
+  `DECISIONS.md`, "Session 5": read that before touching `run.ts`,
+  `graph/pipeline.ts` or `core/cache.ts`.
+- Owner item 1: the gateway retries polls and downloads against the accepted
+  job or link (`fetchAccepted`) and ends with a `timeout`; a constructor option
+  `fetcher` replaces the network. Unit tests in `test/unit/gateway-fetch.test.ts`.
+- Owner item 2: `runProcess` kills tools after `LIMITS.toolTimeoutSec`
+  (`ToolTimeout`, a plain Error, so a crash). `test/unit/tool-timeout.test.ts`.
+- Owner item 3: the pronunciation warning now says either that the check
+  already asked for its one new take, or that no attempt was left.
+- Owner item 4: `--fresh` on the command line; with `--resume` it exits 2. The
+  resume command printed after a failure now really continues the run; after the
+  cost cap it names a higher `--max-cost`.
+- Left alone as asked: heteronyms, year words, model slugs, voices, prices.
+
+**Next.** Unchanged: live spike (V1 to V7), catalog prices, `eval:live`.
+Possibly a unit test for the speech stage's pronunciation messages (only
+covered through AC-17 now).
+
+**What cost time.** Nothing much. LangGraph `updateState(config, values,
+asNode)` with a conditional edge works as expected for the rewind. The global
+`fetch` must be wrapped (`(i, init) => fetch(i, init)`) to fit the SDK's
+`Fetcher` type. Run `npm run format` before `verify`: biome's format check
+fails the gate otherwise.
+
 ## Session 4 (review answered)
 
 **Done.** Both BLOCKING review findings fixed; `npm run verify` passes, 18 of 18.
