@@ -141,6 +141,57 @@ async function guarded<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Error codes of a connection that was never made, so no request reached the provider. */
+const NOT_SENT_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+/** True when the cause chain shows the connection was never established. */
+export function neverSent(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && current !== null && typeof current === "object"; depth += 1) {
+    if ("code" in current && typeof current.code === "string" && NOT_SENT_CODES.has(current.code)) {
+      return true;
+    }
+    if (current instanceof AggregateError && current.errors.some((inner) => neverSent(inner))) {
+      return true;
+    }
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return false;
+}
+
+/**
+ * Submits a request that creates a paid job the provider may keep even when
+ * its answer is lost (SPEC.md, section 8). Only a failure that shows the job
+ * was not created stays a `transport` error for the pipeline to retry: an
+ * error status other than a gateway timeout, or a connection that was never
+ * made. A request that may have reached the provider (a timed-out request, a
+ * connection dropped mid-way, a 504) is a `timeout`: the attempt fails and
+ * nothing is submitted again. The API has no idempotency key to make a
+ * repeat safe.
+ */
+export async function submitOnce<T>(what: string, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    const mapped = toProviderError(error);
+    if (!(mapped instanceof ProviderError) || mapped.kind !== "transport") throw mapped;
+    const answered = mapped.status !== undefined && mapped.status !== 504;
+    if (answered || neverSent(error)) throw mapped;
+    throw new ProviderError(
+      "timeout",
+      `${what} may have reached the provider, so it is not sent again: ${mapped.message}`,
+      { cause: error },
+    );
+  }
+}
+
 /** Any failure while fetching a result: transient ones are `transport`. */
 function asFetchError(what: string, error: unknown): ProviderError {
   const mapped = toProviderError(error);
@@ -371,7 +422,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
             duration: Math.round(request.durationSec),
             generateAudio: false,
           };
-    const job = await guarded(() =>
+    const job = await submitOnce(`video request to ${request.model}`, () =>
       sdk().videoGeneration.generate({ videoGenerationRequest: body as never }),
     );
 

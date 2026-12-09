@@ -129,3 +129,41 @@ each: the choice, the reason, the section of `SPEC.md` it concerns.
 - **Tool time limit**: `runProcess` takes `timeoutMs` (default
   `LIMITS.toolTimeoutSec`), kills with SIGKILL and rejects with `ToolTimeout`, a
   plain `Error` subclass whose message names the program and the limit. (8)
+
+### Session 7 (review of session 6)
+
+- **Cache replacement is atomic** (BLOCKING 1, fixed). An entry is a directory
+  `<key>/` with `entry.json` and a blob file named by it (`blobFile`, a fresh
+  `blob-<tag>` per write; entries without the field use `blob`). `put` writes
+  the new blob, writes `entry.json.<tag>.tmp`, renames it over `entry.json`
+  (atomic on one file system), then removes the old blob. A crash at any point
+  leaves the old or the new entry readable, never none; leftovers are an
+  orphan blob or `.tmp` file, which `get` ignores. Test: `test/unit/cache.test.ts`. (8, 9)
+- **A video submission that may have reached the provider is not sent again**
+  (BLOCKING 2, fixed). The SDK has no idempotency key for video generation
+  (only private endpoints have one), so `submitOnce` in the gateway decides from
+  the failure: an HTTP error status other than 504, or a connection that was
+  never made (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `ENETUNREACH`,
+  `EHOSTUNREACH`, `UND_ERR_CONNECT_TIMEOUT` in the cause chain), stays
+  `transport` and the pipeline retries it; a request timeout, a dropped
+  connection or a 504 becomes `timeout`: the attempt fails, nothing is
+  resubmitted. That costs at most an attempt, never a second paid job. Only
+  video does this: for the synchronous calls (LLM, speech, recognizers, image)
+  SPEC 8 lists timeouts among the transport errors to retry, and no job exists
+  that could be recovered. (8)
+- **Cost estimates stay placeholders** (BLOCKING 3, not fixed; the finding asks
+  for what this session cannot do). SPEC 11 lists V6 "where each response
+  reports cost" under "to verify in the live spike before this section is
+  final", and AGENTS.md rule 6 forbids reaching the paid API. The catalog's
+  pricing is not usable without that spike: video models expose `pricingSkus`
+  as an opaque `{ [sku]: string }` map whose keys and units are undocumented in
+  the SDK, image endpoints list `pricing` lines per unit/variant, and speech has
+  no usage field in its response at all (the SDK returns a bare audio stream,
+  hence `costUsd: null`). Mapping a request to those prices offline would be a
+  guess dressed up as catalog data. The owner's note for this run also says to
+  leave the prices in the gateway alone until there is a key. What SPEC 10
+  requires and holds today: reported usage is used where the response type has
+  it (`usage.cost` for chat, transcription, image, video); otherwise the entry
+  is marked `source: "estimated"`, so the manifest never passes a guess off as
+  reported; and the constants are deliberately high, so the cost cap errs
+  toward stopping early. Replacing them is the first item of the live spike. (10, 11)

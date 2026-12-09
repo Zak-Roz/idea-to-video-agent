@@ -28,32 +28,67 @@ export class ArtifactCache {
 
   async get(key: string, options: CacheReadOptions = {}): Promise<CacheEntry | null> {
     const entryDir = join(this.dir, key);
-    let meta: { json: unknown; hasBlob: boolean; writer?: string };
-    try {
-      meta = JSON.parse(await readFile(join(entryDir, "entry.json"), "utf8")) as typeof meta;
-    } catch {
-      return null;
-    }
+    const meta = await readMeta(entryDir);
+    if (meta === null) return null;
     if (options.onlyWrittenBy !== undefined && meta.writer !== options.onlyWrittenBy) return null;
     if (!meta.hasBlob) return { json: meta.json };
     try {
-      return { json: meta.json, blob: new Uint8Array(await readFile(join(entryDir, "blob"))) };
+      return {
+        json: meta.json,
+        blob: new Uint8Array(await readFile(join(entryDir, blobName(meta)))),
+      };
     } catch {
       return null;
     }
   }
 
-  /** Writes an entry, replacing any older one; `writer` is the run id that paid for it. */
+  /**
+   * Writes an entry, replacing any older one; `writer` is the run id that paid
+   * for it. The blob goes to a new file first, then `entry.json`, which names
+   * it, is replaced by an atomic rename. Interrupted at any point, the entry
+   * reads as either the old one or the new one, never as missing. The old blob
+   * is removed only after the switch.
+   */
   async put(key: string, entry: CacheEntry, writer: string): Promise<void> {
     const entryDir = join(this.dir, key);
-    const staging = join(this.dir, `.staging-${key}-${randomBytes(4).toString("hex")}`);
-    await mkdir(staging, { recursive: true });
-    if (entry.blob !== undefined) await writeFile(join(staging, "blob"), entry.blob);
-    await writeFile(
-      join(staging, "entry.json"),
-      JSON.stringify({ json: entry.json, hasBlob: entry.blob !== undefined, writer }),
-    );
-    await rm(entryDir, { recursive: true, force: true });
-    await rename(staging, entryDir);
+    await mkdir(entryDir, { recursive: true });
+    const previous = await readMeta(entryDir);
+    const tag = randomBytes(4).toString("hex");
+    const blob = entry.blob === undefined ? undefined : `blob-${tag}`;
+    if (entry.blob !== undefined && blob !== undefined) {
+      await writeFile(join(entryDir, blob), entry.blob);
+    }
+    const meta: EntryMeta = {
+      json: entry.json,
+      hasBlob: blob !== undefined,
+      writer,
+      ...(blob === undefined ? {} : { blobFile: blob }),
+    };
+    const staged = join(entryDir, `entry.json.${tag}.tmp`);
+    await writeFile(staged, JSON.stringify(meta));
+    await rename(staged, join(entryDir, "entry.json"));
+    if (previous?.hasBlob === true && blobName(previous) !== blob) {
+      await rm(join(entryDir, blobName(previous)), { force: true });
+    }
+  }
+}
+
+interface EntryMeta {
+  json: unknown;
+  hasBlob: boolean;
+  writer?: string;
+  /** File name of the blob; entries written before it existed use `blob`. */
+  blobFile?: string;
+}
+
+function blobName(meta: EntryMeta): string {
+  return meta.blobFile ?? "blob";
+}
+
+async function readMeta(entryDir: string): Promise<EntryMeta | null> {
+  try {
+    return JSON.parse(await readFile(join(entryDir, "entry.json"), "utf8")) as EntryMeta;
+  } catch {
+    return null;
   }
 }

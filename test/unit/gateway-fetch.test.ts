@@ -139,4 +139,49 @@ describe("video generation sends its paid request once", () => {
     expect((failure as ProviderError).kind).toBe("transport");
     expect(network.count("POST /videos")).toBe(1);
   });
+
+  it("does not submit again when the submission may have reached the provider", async () => {
+    const dropped = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }),
+    });
+    const network = standInNetwork({ "POST /videos": [dropped, json(202, job("completed"))] });
+    const failure = await gatewayOn(network)
+      .video.generate(request)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    expect((failure as ProviderError).kind).toBe("timeout");
+    expect(network.count("POST /videos")).toBe(1);
+  });
+
+  it("treats a gateway timeout on submission as a possible job, not a transport error", async () => {
+    const network = standInNetwork({
+      "POST /videos": [json(504, { error: { code: 504, message: "gateway timeout" } })],
+    });
+    const failure = await gatewayOn(network)
+      .video.generate(request)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    expect((failure as ProviderError).kind).toBe("timeout");
+  });
+
+  it("keeps a connection that was never made a transport error", async () => {
+    const refused = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+    });
+    const network = standInNetwork({ "POST /videos": [refused] });
+    const failure = await gatewayOn(network)
+      .video.generate(request)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    expect((failure as ProviderError).kind).toBe("transport");
+  });
 });

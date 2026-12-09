@@ -4,6 +4,28 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 7 (review of session 6 answered)
+
+**Done.** `npm run verify` passes, 21 of 21.
+
+- BLOCKING 1, cache replacement could lose a paid response: fixed. `put` now
+  swaps `entry.json` by an atomic rename and names a per-write blob file.
+  `test/unit/cache.test.ts`.
+- BLOCKING 2, video resubmitted after an ambiguous failure: fixed.
+  `submitOnce` in the gateway turns a timed-out or dropped submission (or 504)
+  into `timeout`; only failures that prove no job exists stay `transport`.
+  Three new cases in `test/unit/gateway-fetch.test.ts`.
+- BLOCKING 3, placeholder cost estimates: answered in `DECISIONS.md`
+  (Session 7) with SPEC 10 and 11: needs the live spike (V6); not doable offline.
+- The owner's items 1 to 4 were already done in session 5.
+
+**Next.** Live spike (V1 to V7), then catalog prices from `pricingSkus` /
+image `pricing` lines / speech endpoints, `eval:live`.
+
+**What cost time.** Nothing. The SDK's `ConnectionError` wraps the fetch
+`TypeError`, whose `cause` carries the system error `code`; that is how
+`neverSent` tells a refused connection from a dropped one.
+
 ## Session 5 (SPEC v0.4, owner review of 2026-12-09)
 
 **Done.** `npm run verify` passes, 21 of 21.
