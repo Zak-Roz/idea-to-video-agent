@@ -4,6 +4,24 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 4 (review answered)
+
+**Done.** Both BLOCKING review findings fixed; `npm run verify` passes, 18 of 18.
+
+- Gateway: `toProviderError` now maps only `ConnectionError` and
+  `RequestTimeoutError` to `transport`; other `HTTPClientError`s are
+  `rejected`. Body reads and remote downloads go through `download()`, which
+  turns raw network errors into `ProviderError("transport")`.
+- Manifest: `RunContext.media()` writes a ledger, `artifacts.jsonl`; the report
+  merges it with state artifacts and re-hashes from disk (`mediaOfRun` in
+  `stages/report.ts`). Media from a failed stage is now listed.
+- Unit tests: `test/unit/pure.test.ts` (error kinds) and
+  `test/unit/report-artifacts.test.ts` (ledger recovery, rewritten file).
+- The review's "Not verified" items are the same open live-spike items (V1 to V7)
+  listed under session 2's "Next". They still need a key.
+
+**Next.** Unchanged from session 2: live spike, catalog prices, `eval:live`.
+
 ## Session 2
 
 **Done.** The whole offline pipeline. Inside this session's sandbox,

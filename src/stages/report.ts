@@ -4,11 +4,35 @@
  * including the part before a crash, are reported exactly once.
  */
 
+import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { modelsByRole } from "../config/models.js";
 import type { Line, Manifest, MediaRef, RunEvent } from "../contracts/index.js";
 import { ManifestSchema, STAGE_NAMES } from "../contracts/index.js";
 import type { Outcome } from "../core/errors.js";
+import { sha256File } from "../core/hash.js";
 import type { RunContext } from "../core/run-context.js";
+
+/**
+ * Every media file of the run, from the graph state and from the run's media
+ * ledger, which also holds files written by a stage that then failed. Each
+ * file is described as it is on disk now; a path that no longer exists is left out.
+ */
+async function mediaOfRun(ctx: RunContext, fromState: readonly MediaRef[]): Promise<MediaRef[]> {
+  const byPath = new Map<string, MediaRef>();
+  for (const artifact of [...fromState, ...ctx.readArtifacts()]) {
+    byPath.delete(artifact.path);
+    byPath.set(artifact.path, artifact);
+  }
+  const out: MediaRef[] = [];
+  for (const artifact of byPath.values()) {
+    const path = ctx.abs(artifact.path);
+    if (!existsSync(path)) continue;
+    const { size } = await stat(path);
+    out.push({ ...artifact, sha256: await sha256File(path), bytes: size });
+  }
+  return out;
+}
 
 export function resumeCommand(runId: string): string {
   return `npm run generate -- --resume ${runId}`;
@@ -88,6 +112,7 @@ export async function reportStage(
     runId: ctx.runId,
     models: modelsByRole(ctx.models),
     ...args,
+    artifacts: await mediaOfRun(ctx, args.artifacts),
   });
   await ctx.writeJson("manifest.json", manifest);
   return manifest;

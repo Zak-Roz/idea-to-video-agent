@@ -1,3 +1,10 @@
+import {
+  ConnectionError,
+  InvalidRequestError,
+  RequestAbortedError,
+  RequestTimeoutError,
+  UnexpectedClientError,
+} from "@openrouter/sdk/models/errors";
 import { describe, expect, it } from "vitest";
 import { LIMITS, ProviderError } from "../../src/contracts/index.js";
 import { redactWith } from "../../src/core/run-context.js";
@@ -60,5 +67,18 @@ describe("toProviderError", () => {
     expect(toProviderError(provider)).toBe(provider);
     const crash = new Error("boom");
     expect(toProviderError(crash)).toBe(crash);
+  });
+
+  const kindOf = (error: unknown) => (toProviderError(error) as ProviderError).kind;
+
+  it("treats a failed connection or a timed-out request as transport", () => {
+    expect(kindOf(new ConnectionError("down"))).toBe("transport");
+    expect(kindOf(new RequestTimeoutError("slow"))).toBe("transport");
+  });
+
+  it("treats other client errors as refusals, so they are not retried", () => {
+    expect(kindOf(new InvalidRequestError("bad input"))).toBe("rejected");
+    expect(kindOf(new RequestAbortedError("aborted"))).toBe("rejected");
+    expect(kindOf(new UnexpectedClientError("odd"))).toBe("rejected");
   });
 });

@@ -13,7 +13,12 @@
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { OpenRouter } from "@openrouter/sdk";
-import { HTTPClientError, OpenRouterError } from "@openrouter/sdk/models/errors";
+import {
+  ConnectionError,
+  HTTPClientError,
+  OpenRouterError,
+  RequestTimeoutError,
+} from "@openrouter/sdk/models/errors";
 import { z } from "zod";
 import type {
   ImageRequest,
@@ -102,8 +107,14 @@ export function toProviderError(error: unknown): unknown {
       cause: error,
     });
   }
-  if (error instanceof HTTPClientError) {
+  // Only a failed connection or a timed-out request is transient. The other
+  // client errors (an invalid request, an aborted or unexpected one) would fail
+  // the same way again, so they are refusals.
+  if (error instanceof ConnectionError || error instanceof RequestTimeoutError) {
     return new ProviderError("transport", error.message, { cause: error });
+  }
+  if (error instanceof HTTPClientError) {
+    return new ProviderError("rejected", `${error.name}: ${error.message}`, { cause: error });
   }
   if (error instanceof Error && /validation/i.test(error.name)) {
     return new ProviderError("rejected", `unexpected response: ${error.message}`, {
@@ -118,6 +129,21 @@ async function guarded<T>(call: () => Promise<T>): Promise<T> {
     return await call();
   } catch (error) {
     throw toProviderError(error);
+  }
+}
+
+/**
+ * Reads a result body or a remote file. A network failure on the way is a
+ * transport error, whatever the runtime throws for it.
+ */
+async function download<T>(what: string, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    const mapped = toProviderError(error);
+    if (mapped instanceof ProviderError) throw mapped;
+    const message = error instanceof Error ? error.message || error.name : String(error);
+    throw new ProviderError("transport", `${what}: ${message}`, { cause: error });
   }
 }
 
@@ -208,7 +234,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
         },
       }),
     );
-    const audio = await guarded(() => streamBytes(stream));
+    const audio = await download("speech download", () => streamBytes(stream));
     return { audio, format: "wav", costUsd: null };
   }
 
@@ -258,7 +284,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
       bytes = new Uint8Array(Buffer.from(item.b64Json, "base64"));
     } else if (item?.url !== undefined) {
       const url = item.url;
-      bytes = await guarded(async () => {
+      bytes = await download("image download", async () => {
         const response = await fetch(url);
         if (!response.ok)
           throw new ProviderError("transport", `image download: ${response.status}`);
@@ -319,7 +345,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
     const stream = await guarded(() =>
       sdk().videoGeneration.getVideoContent({ jobId: job.id, index: 0 }),
     );
-    const video = await guarded(() => streamBytes(stream));
+    const video = await download("video download", () => streamBytes(stream));
     const remoteUrl = status.urls?.[0];
     return {
       video,

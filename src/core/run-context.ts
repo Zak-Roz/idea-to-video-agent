@@ -85,6 +85,7 @@ export class RunContext {
   private readonly secrets: readonly string[];
   private readonly sleep: Sleep;
   private readonly eventsPath: string;
+  private readonly artifactsPath: string;
   private spentUsd: number;
   private lastTs = 0;
 
@@ -100,6 +101,7 @@ export class RunContext {
     this.now = init.now;
     this.cache = new ArtifactCache(init.cacheDir);
     this.eventsPath = join(init.runDir, "events.jsonl");
+    this.artifactsPath = join(init.runDir, "artifacts.jsonl");
     this.spentUsd = this.costsSoFar().reduce((sum, entry) => sum + entry.usd, 0);
     this.services = {
       llm: (stage, request, attempt) => this.llm(stage, request, attempt),
@@ -169,7 +171,20 @@ export class RunContext {
       await writeFile(path, bytes);
     }
     const data = bytes ?? new Uint8Array(await readFile(path));
-    return { path: relPath, sha256: sha256(data), bytes: data.byteLength, model };
+    const ref: MediaRef = { path: relPath, sha256: sha256(data), bytes: data.byteLength, model };
+    // Recorded as soon as the file exists, so a stage that fails after writing
+    // media still has its files in the manifest (SPEC.md, section 5).
+    appendFileSync(this.artifactsPath, `${JSON.stringify(ref)}\n`);
+    return ref;
+  }
+
+  /** Every media file described by `media()` in this run, resumed parts included, in write order. */
+  readArtifacts(): MediaRef[] {
+    if (!existsSync(this.artifactsPath)) return [];
+    return readFileSync(this.artifactsPath, "utf8")
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line) as MediaRef);
   }
 
   // ---- paid calls -------------------------------------------------------

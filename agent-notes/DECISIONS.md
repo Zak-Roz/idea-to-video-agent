@@ -76,3 +76,14 @@ each: the choice, the reason, the section of `SPEC.md` it concerns.
   (`ESTIMATED_USD`) until the live spike gives catalog prices (V6). (10, 11)
 - **Default voices** are placeholders (`Rachel`, `Adam`) until V3 says how the
   speech model names voices. (11)
+- **SDK client errors** (review, session 4): only `ConnectionError` and
+  `RequestTimeoutError` are `transport`; every other `HTTPClientError`
+  (invalid request, aborted, unexpected) is `rejected`, because sending it again
+  would fail the same way. A network failure while reading a result body or
+  downloading a remote file is `transport`. (8; `ProviderErrorKind`)
+- **Media ledger** (review, session 4): `RunContext.media()` appends every file
+  it describes to `runs/<runId>/artifacts.jsonl` the moment it is written. The
+  report merges graph-state artifacts with this ledger and re-hashes each file
+  that still exists, so media from a stage that failed after writing is listed
+  and every entry matches the bytes on disk. The extra file is not in the
+  section 9 layout; it is bookkeeping like `events.jsonl`. (5, 9)
