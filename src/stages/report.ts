@@ -34,8 +34,14 @@ async function mediaOfRun(ctx: RunContext, fromState: readonly MediaRef[]): Prom
   return out;
 }
 
-export function resumeCommand(runId: string): string {
-  return `npm run generate -- --resume ${runId}`;
+/**
+ * The command that continues a run. After the cost cap the same cap would stop
+ * it again before any call, so the command names a higher one (twice the old).
+ */
+export function resumeCommand(runId: string, raiseCapFromUsd?: number): string {
+  const base = `npm run generate -- --resume ${runId}`;
+  if (raiseCapFromUsd === undefined) return base;
+  return `${base} --max-cost ${Math.max(0.01, 2 * raiseCapFromUsd).toFixed(2)}`;
 }
 
 export function manifestFromEvents(
@@ -48,6 +54,8 @@ export function manifestFromEvents(
     artifacts: readonly MediaRef[];
     outcome: Outcome | null;
     final?: { path: string; durationSec: number };
+    /** The cap the run stopped at, for the resume command after `budget_exceeded`. */
+    maxCostUsd?: number;
   },
 ): Manifest {
   const stages = STAGE_NAMES.map((name) => ({
@@ -83,7 +91,13 @@ export function manifestFromEvents(
       stage: args.outcome.stage,
       gate: args.outcome.gate,
       message: args.outcome.message,
-      resumeCommand: args.outcome.status === "invalid_input" ? null : resumeCommand(args.runId),
+      resumeCommand:
+        args.outcome.status === "invalid_input"
+          ? null
+          : resumeCommand(
+              args.runId,
+              args.outcome.status === "budget_exceeded" ? args.maxCostUsd : undefined,
+            ),
     };
   }
   return ManifestSchema.parse(manifest);
@@ -111,6 +125,7 @@ export async function reportStage(
   const manifest = manifestFromEvents(ctx.readEvents(), {
     runId: ctx.runId,
     models: modelsByRole(ctx.models),
+    maxCostUsd: ctx.options.maxCostUsd,
     ...args,
     artifacts: await mediaOfRun(ctx, args.artifacts),
   });

@@ -7,12 +7,15 @@
  * unverified until a live spike with a key; the points that depend on it are
  * marked "unverified".
  *
- * The SDK's own retries are switched off: the pipeline decides about retries,
- * so that a transport error is never retried twice over.
+ * The SDK's own retries are switched off: the pipeline decides about retries
+ * of a request, so that a transport error is never retried twice over. Once a
+ * provider has accepted a request, though, fetching its result is retried here,
+ * against the same job or link, and never by sending the paid request again
+ * (SPEC.md, section 8): see `fetchAccepted`.
  */
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
-import { OpenRouter } from "@openrouter/sdk";
+import { type Fetcher, HTTPClient, OpenRouter } from "@openrouter/sdk";
 import {
   ConnectionError,
   HTTPClientError,
@@ -35,7 +38,8 @@ import type {
   VideoRequest,
   VideoResponse,
 } from "../../contracts/index.js";
-import { ProviderError } from "../../contracts/index.js";
+import { ATTEMPTS, ProviderError } from "../../contracts/index.js";
+import { backoffMs } from "../../core/services.js";
 
 export interface OpenRouterOptions {
   /** Absent or empty: preflight reports the missing key and nothing is sent. */
@@ -46,6 +50,11 @@ export interface OpenRouterOptions {
   videoTimeoutMs?: number;
   pollIntervalMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * How HTTP requests are sent, by the SDK and for result downloads. Default:
+   * the global `fetch`. Unit tests pass a stand-in for the network.
+   */
+  fetcher?: Fetcher;
 }
 
 /**
@@ -132,18 +141,42 @@ async function guarded<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Any failure while fetching a result: transient ones are `transport`. */
+function asFetchError(what: string, error: unknown): ProviderError {
+  const mapped = toProviderError(error);
+  if (mapped instanceof ProviderError) return mapped;
+  const message = error instanceof Error ? error.message || error.name : String(error);
+  return new ProviderError("transport", `${what}: ${message}`, { cause: error });
+}
+
 /**
- * Reads a result body or a remote file. A network failure on the way is a
- * transport error, whatever the runtime throws for it.
+ * Fetches the result of a request the provider has already accepted: polls a
+ * job, reads a body, downloads a link. A transient failure is retried here,
+ * with backoff, against the same job or link; the paid request is never sent
+ * again. When the result still cannot be fetched the error is a `timeout`,
+ * which the pipeline does not retry as a transport error (SPEC.md, section 8).
+ * `retries: 0` is for a body that can be read only once.
  */
-async function download<T>(what: string, call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    const mapped = toProviderError(error);
-    if (mapped instanceof ProviderError) throw mapped;
-    const message = error instanceof Error ? error.message || error.name : String(error);
-    throw new ProviderError("transport", `${what}: ${message}`, { cause: error });
+export async function fetchAccepted<T>(
+  what: string,
+  call: () => Promise<T>,
+  sleep: (ms: number) => Promise<void>,
+  retries: number = ATTEMPTS.transportRetries,
+): Promise<T> {
+  for (let retry = 0; ; retry += 1) {
+    try {
+      return await call();
+    } catch (error) {
+      const failure = asFetchError(what, error);
+      if (failure.kind !== "transport" || retry >= retries) {
+        throw new ProviderError(
+          "timeout",
+          `${what} could not be fetched after ${retry + 1} tries: ${failure.message}`,
+          { cause: error },
+        );
+      }
+      await sleep(backoffMs(retry, failure.retryAfterSec));
+    }
   }
 }
 
@@ -164,6 +197,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
   const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const videoTimeoutMs = options.videoTimeoutMs ?? 10 * 60 * 1000;
   const pollIntervalMs = options.pollIntervalMs ?? 5000;
+  const fetcher: Fetcher = options.fetcher ?? ((input, init) => fetch(input, init));
   let client: OpenRouter | null = null;
   const sdk = (): OpenRouter => {
     if (options.apiKey === undefined || options.apiKey === "") {
@@ -173,6 +207,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
       apiKey: options.apiKey,
       retryConfig: { strategy: "none" },
       timeoutMs: 120_000,
+      httpClient: new HTTPClient({ fetcher }),
     });
     return client;
   };
@@ -234,7 +269,9 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
         },
       }),
     );
-    const audio = await download("speech download", () => streamBytes(stream));
+    // The body of an accepted request can be read only once; sending the
+    // request again would pay again, so a failure here is a timeout.
+    const audio = await fetchAccepted("speech body", () => streamBytes(stream), sleep, 0);
     return { audio, format: "wav", costUsd: null };
   }
 
@@ -284,12 +321,21 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
       bytes = new Uint8Array(Buffer.from(item.b64Json, "base64"));
     } else if (item?.url !== undefined) {
       const url = item.url;
-      bytes = await download("image download", async () => {
-        const response = await fetch(url);
-        if (!response.ok)
-          throw new ProviderError("transport", `image download: ${response.status}`);
-        return new Uint8Array(await response.arrayBuffer());
-      });
+      bytes = await fetchAccepted(
+        "image download",
+        async () => {
+          const response = await fetcher(url);
+          if (!response.ok) {
+            const transient = response.status === 408 || response.status === 429;
+            throw new ProviderError(
+              transient || response.status >= 500 ? "transport" : "rejected",
+              `HTTP ${response.status}`,
+            );
+          }
+          return new Uint8Array(await response.arrayBuffer());
+        },
+        sleep,
+      );
     } else {
       throw new ProviderError("rejected", `${request.model} returned no image`);
     }
@@ -340,12 +386,19 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
         throw new ProviderError("timeout", `video job ${job.id} did not finish in time`);
       }
       await sleep(pollIntervalMs);
-      status = await guarded(() => sdk().videoGeneration.getGeneration({ jobId: job.id }));
+      // The job exists and is paid for: a failed poll asks about the same job again.
+      status = await fetchAccepted(
+        `video job ${job.id} status`,
+        () => sdk().videoGeneration.getGeneration({ jobId: job.id }),
+        sleep,
+      );
     }
-    const stream = await guarded(() =>
-      sdk().videoGeneration.getVideoContent({ jobId: job.id, index: 0 }),
+    const video = await fetchAccepted(
+      `video job ${job.id} download`,
+      async () =>
+        streamBytes(await sdk().videoGeneration.getVideoContent({ jobId: job.id, index: 0 })),
+      sleep,
     );
-    const video = await download("video download", () => streamBytes(stream));
     const remoteUrl = status.urls?.[0];
     return {
       video,

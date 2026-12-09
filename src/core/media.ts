@@ -4,6 +4,8 @@
  */
 import { spawn } from "node:child_process";
 import { access } from "node:fs/promises";
+import { basename } from "node:path";
+import { LIMITS } from "../contracts/index.js";
 
 export interface Tools {
   ffmpeg: string;
@@ -16,8 +18,23 @@ export interface ProcessResult {
   stderr: string;
 }
 
-export function runProcess(command: string, args: readonly string[]): Promise<ProcessResult> {
-  return new Promise((resolve) => {
+/** Raised when a tool runs past its time limit. A plain `Error`: the run crashes and can be resumed. */
+export class ToolTimeout extends Error {
+  override readonly name = "ToolTimeout";
+}
+
+/**
+ * Runs a program and collects its output. A program that has not exited after
+ * `timeoutMs` (default `LIMITS.toolTimeoutSec`) is killed and the promise
+ * rejects with a `ToolTimeout` naming the program and the limit (SPEC.md, 8).
+ * Failing to start the program is not an error here: `code` is -1.
+ */
+export function runProcess(
+  command: string,
+  args: readonly string[],
+  timeoutMs: number = LIMITS.toolTimeoutSec * 1000,
+): Promise<ProcessResult> {
+  return new Promise((resolve, reject) => {
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -27,12 +44,27 @@ export function runProcess(command: string, args: readonly string[]): Promise<Pr
     }
     const out: Buffer[] = [];
     const err: Buffer[] = [];
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
     child.stdout?.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", (error) => {
+      clearTimeout(timer);
       resolve({ code: -1, stdout: Buffer.concat(out), stderr: String(error) });
     });
     child.on("close", (code) => {
+      clearTimeout(timer);
+      if (timedOut) {
+        reject(
+          new ToolTimeout(
+            `${basename(command)} did not finish within ${timeoutMs / 1000} s and was killed`,
+          ),
+        );
+        return;
+      }
       resolve({
         code: code ?? -1,
         stdout: Buffer.concat(out),

@@ -2,7 +2,8 @@
  * The command line (SPEC.md, section 3). The only module that reads the
  * environment.
  *
- *   npm run generate -- "<idea>" [--resume <runId>] [--max-cost <usd>] [--quality draft|final]
+ *   npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh]
+ *   npm run generate -- --resume <runId> [--max-cost <usd>]
  */
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -13,7 +14,7 @@ import { runPipeline } from "./run.js";
 
 const KEY_VARIABLE = "OPENROUTER_API_KEY";
 const USAGE =
-  'Usage: npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final]\n' +
+  'Usage: npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh]\n' +
   "       npm run generate -- --resume <runId> [--max-cost <usd>]";
 
 function fail(message: string): never {
@@ -31,6 +32,7 @@ async function main(): Promise<number> {
         resume: { type: "string" },
         "max-cost": { type: "string" },
         quality: { type: "string" },
+        fresh: { type: "boolean" },
       },
     });
   } catch (error) {
@@ -40,6 +42,10 @@ async function main(): Promise<number> {
   const resume = typeof values.resume === "string" ? values.resume : undefined;
   if (resume !== undefined && positionals.length > 0) {
     fail("--resume takes no idea: the run already has one.");
+  }
+  const fresh = values.fresh === true;
+  if (resume !== undefined && fresh) {
+    fail("--fresh starts a new run and cannot be combined with --resume.");
   }
   if (resume === undefined && positionals.length !== 1) {
     fail("Give the idea as one quoted argument.");
@@ -68,6 +74,7 @@ async function main(): Promise<number> {
       ...(resume === undefined ? { idea: positionals[0] ?? "" } : { resumeRunId: resume }),
       ...(maxCostUsd === undefined ? {} : { maxCostUsd }),
       ...(quality === undefined ? {} : { quality }),
+      ...(fresh ? { fresh } : {}),
     },
     {
       gateway: createOpenRouterGateway({ apiKey, keyVariable: KEY_VARIABLE }),
