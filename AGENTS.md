@@ -34,7 +34,7 @@ whatever shared modules you need.
 
 1. **Locked files stay as they are.** The file tools refuse to edit them, the
    sandbox makes them read-only, and the runner discards any session after which
-   they differ from the `contract-v1` tag. If a test or the spec looks wrong,
+   they differ from the contract tag. If a test or the spec looks wrong,
    write what and why in `agent-notes/CONTRACT-ISSUES.md` and move on to other
    work. A person decides.
 2. **Make the tests pass by implementing the behaviour.** Code that recognises
@@ -47,22 +47,25 @@ whatever shared modules you need.
    nothing under `src/` imports from outside `src/`; only `src/cli.ts` reads
    `process.env`; programs are started with `spawn` or `execFile` and an
    argument array, never a shell string.
-5. **Offline.** There is no API key in a session and the network is closed
+5. **Sandbox.** Run TypeScript with `node --import tsx file.ts`; `npx tsx`
+   needs a socket the sandbox does not allow. Temporary files go under
+   `os.tmpdir()`, never a literal `/tmp`.
+6. **Offline.** There is no API key in a session and the network is closed
    except for the package registry and documentation. Everything is built and
    tested against the fake providers. Do not try to reach a paid API.
-6. **Look it up.** For OpenRouter request and response shapes read
+7. **Look it up.** For OpenRouter request and response shapes read
    `https://openrouter.ai/docs/llms.txt` and the pages it links; for LangGraph
    and Zod read the installed packages under `node_modules/` or their docs. Do
    not rely on remembered API shapes.
-7. **The line is never rewritten.** No code path may pass the line through a
+8. **The line is never rewritten.** No code path may pass the line through a
    model, a normalizer or a formatter on its way to the speech model
    (`SPEC.md`, section 6).
-8. **Git.** Commit often, with messages starting `agent: `. Use only
+9. **Git.** Commit often, with messages starting `agent: `. Use only
    `status`, `diff`, `log`, `show`, `add`, `commit`, `mv`, `rm`, `restore`.
    No pushing, tagging, amending, branch or history changes. A commit message
    is a subject and, if needed, a body: no `Co-Authored-By` trailer and no
    "Generated with" line.
-9. **Decide and record.** When the spec leaves a choice open, choose the
+10. **Decide and record.** When the spec leaves a choice open, choose the
    simpler option and add a line to `agent-notes/DECISIONS.md`.
 
 ## Done
