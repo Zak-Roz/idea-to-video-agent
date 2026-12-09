@@ -11,7 +11,7 @@ AGENT_CMD=claude npm run agent:build
 
 ```text
 person      writes SPEC.md, the contract types, the fake providers and the
-            acceptance tests; reviews them; locks them with a git tag (contract-v2 now)
+            acceptance tests; reviews them; locks them with a git tag (contract-v3 now)
                |
 runner      preflight: clean tree, tag present, protected files match the tag
                |
@@ -71,7 +71,8 @@ choosing to comply.
 | `harness/protected.json`, `harness/contract.ts` | What is locked, and the check against the tag |
 | `harness/architecture.ts` | Layout rules of `SPEC.md` section 12 |
 | `harness/prompts/` | What the implementing agent and the reviewer are told |
-| `harness-log/` | Written by the runner: `LOG.md`, `STATUS.md`, `REPORT.md`, `review.md`, and under `sessions/` every transcript, the settings each session ran with, and the gate's output after it |
+| `harness/briefs/` | Notes from the owner for one run, passed with `--brief` |
+| `harness-log/` | Written by the runner: `LOG.md`, `STATUS.md`, `REPORT.md`, `review.md`, and under `sessions/` every transcript, the prompt and the settings each session ran with, and the gate's output after it |
 | `agent-notes/` | Written by the agent: progress for the next session, decisions, questions about the contract |
 
 ## Changing the contract
@@ -81,6 +82,24 @@ An agent that thinks a locked file is wrong writes to
 contract, creates the next tag and updates `harness/protected.json` in the same
 commit. The live spike against OpenRouter will do exactly this for `SPEC.md`,
 section 11.
+
+## When a person finds something
+
+A person who reads the result does not patch the code. The finding goes back
+in through the contract, in the strongest form it can take:
+
+| The finding | Becomes | Why |
+|-------------|---------|-----|
+| Behaviour the fake providers can show | An acceptance criterion | The gate then holds it for every later session |
+| Behaviour they cannot show (the real gateway, a hung process) | A rule in `SPEC.md`, with a unit test asked for in a brief | The reviewer has a sentence to hold the code against |
+| Anything smaller | A line in a brief | It reaches the agent once and is on record |
+
+A brief is a Markdown file under `harness/briefs/`, locked by the tag like the
+rest of the contract, and added to the prompt of every session of a run with
+`npm run agent:build -- --brief harness/briefs/<file>.md`. The runner refuses
+a brief that is not part of the tag. Contract v3 was made this way, from a
+line-by-line read of the first implementation: three criteria (AC-19 to AC-21),
+two rules in section 8 of `SPEC.md`, and `harness/briefs/01-owner-review.md`.
 
 ## What was checked, and how
 
@@ -110,8 +129,10 @@ started with the flags in `harness/session.ts`:
   sign-in) is treated as "could not run": no fix session is started on it, the
   report says so, and `npm run agent:build -- --review-only` runs it later.
 
-Not checked: a full review of a real implementation. That happens for the
-first time in the first run.
+The first run (contract v1, 2026-12-09) took the implementation from 0 to 18
+of 18 criteria in one session of 17 minutes; Codex then asked for two changes
+and one fix session answered them. `harness-log/LOG.md` on the agent's branch
+lists every session.
 
 ## Known limits
 
@@ -119,10 +140,14 @@ first time in the first run.
   family, in separate sessions. Shared blind spots are possible. The checks
   against that are a person's review of the tests before the lock and a
   reviewer from another vendor after.
-- Nothing has run the acceptance tests against a real implementation yet, so
-  a test may turn out to be wrong or impossible to satisfy. That is what
+- A test can be wrong or impossible to satisfy. That is what
   `agent-notes/CONTRACT-ISSUES.md` is for; the runner reports a stall rather
-  than letting the agent edit the test.
+  than letting the agent edit the test. It happened once: AC-15 could not pass
+  inside the session sandbox, the agent reported it, and contract v2 fixed the
+  test.
+- A green gate is not a finished product. The first implementation met every
+  criterion while its resume command did nothing after a failed gate, because
+  no criterion asked. Reading the code found that; the gate could not.
 - The OpenRouter adapters cannot be verified offline. The agent writes them
   from the documentation; the live criteria (AC-L1 to AC-L4) are run by a
   person with a key. This is the largest gap in the autonomy.

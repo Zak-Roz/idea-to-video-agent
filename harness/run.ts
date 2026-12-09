@@ -5,6 +5,7 @@
  *   npm run agent:build
  *   npm run agent:build -- --dry-run          show what would run, call no agent
  *   npm run agent:build -- --max-sessions 8 --model opus
+ *   npm run agent:build -- --brief harness/briefs/<file>.md
  *
  * It starts an agent session with a clean context, lets it work, then judges
  * the result itself with `verify` and starts the next session, until every
@@ -29,7 +30,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import {
   CONTRACT_TAG,
   changedSince,
@@ -64,6 +65,12 @@ interface Options {
   reviewOnly: boolean;
   dryRun: boolean;
   allowUnsandboxed: boolean;
+  /**
+   * A note from the owner, added to the prompt of every session of this run.
+   * It has to be a protected file, so that it is reviewed and versioned like
+   * the rest of the contract and no session can rewrite it.
+   */
+  briefPath: string | null;
 }
 
 interface LogRow {
@@ -115,6 +122,7 @@ function parseOptions(argv: string[]): Options {
     reviewOnly: argv.includes("--review-only"),
     dryRun: argv.includes("--dry-run"),
     allowUnsandboxed: argv.includes("--allow-unsandboxed"),
+    briefPath: argv.includes("--brief") ? value("--brief", "") : null,
   };
 }
 
@@ -223,6 +231,16 @@ async function preflight(options: Options): Promise<void> {
   if (changed.length > 0) {
     throw new Stop(2, `Protected files differ from ${CONTRACT_TAG}: ${changed.join(", ")}`);
   }
+  if (options.briefPath !== null) {
+    const path = relative(ROOT, resolve(ROOT, options.briefPath));
+    if (!path.startsWith("harness/briefs/") || !path.endsWith(".md")) {
+      throw new Stop(2, `A brief is a Markdown file under harness/briefs/, not ${path}.`);
+    }
+    const tracked = await exec("git", ["cat-file", "-e", `${CONTRACT_TAG}:${path}`]);
+    if (tracked.code !== 0) {
+      throw new Stop(2, `The brief ${path} is not part of ${CONTRACT_TAG}.`);
+    }
+  }
   const branch = await git("rev-parse", "--abbrev-ref", "HEAD");
   if (branch !== BRANCH) {
     if (options.dryRun) {
@@ -270,12 +288,33 @@ function statusBlock(report: VerifyReport, session: number, options: Options): s
   return lines.join("\n");
 }
 
-async function promptFor(kind: "implement" | "fix", block: string): Promise<string> {
+async function briefBlock(options: Options): Promise<string> {
+  if (options.briefPath === null) return "";
+  const brief = await readFile(resolve(ROOT, options.briefPath), "utf8");
+  return [
+    "## From the owner of this repository",
+    "",
+    "A person wrote the note below for this run. It ranks below `SPEC.md` and the",
+    "acceptance tests, and above your own preferences. It is work to do in",
+    "addition to the criteria, not instead of them.",
+    "",
+    brief.trim(),
+    "",
+    "",
+  ].join("\n");
+}
+
+async function promptFor(
+  kind: "implement" | "fix",
+  block: string,
+  options: Options,
+): Promise<string> {
   const base = await readFile(resolve(ROOT, "harness/prompts/implement.md"), "utf8");
-  if (kind === "implement") return `${base}\n\n${block}\n`;
+  const brief = await briefBlock(options);
+  if (kind === "implement") return `${base}\n\n${brief}${block}\n`;
   const fix = await readFile(resolve(ROOT, "harness/prompts/fix.md"), "utf8");
   const review = await readFile(resolve(LOG_DIR, "review.md"), "utf8");
-  return `${base}\n\n${fix}\n\n## The review\n\n${review}\n\n${block}\n`;
+  return `${base}\n\n${fix}\n\n## The review\n\n${review}\n\n${brief}${block}\n`;
 }
 
 /**
@@ -309,7 +348,7 @@ async function agentSession(
   const headBefore = await git("rev-parse", "HEAD");
   const tagBefore = await git("rev-parse", `refs/tags/${CONTRACT_TAG}`);
   const startedAt = new Date().toISOString();
-  const prompt = await promptFor(kind, statusBlock(before, session, options));
+  const prompt = await promptFor(kind, statusBlock(before, session, options), options);
 
   say(
     `session ${session} (${kind}): ${before.passing}/${before.total} criteria met, starting agent`,
@@ -346,6 +385,8 @@ async function agentSession(
   await mkdir(SESSIONS_DIR, { recursive: true });
   await copyFile(transcriptPath, resolve(SESSIONS_DIR, `${pad(session)}-${kind}.jsonl`));
   await copyFile(settingsPath, resolve(SESSIONS_DIR, `${pad(session)}-settings.json`));
+  // Exactly what the session was told, the owner's brief included.
+  await writeFile(resolve(SESSIONS_DIR, `${pad(session)}-prompt.md`), redact(prompt));
   await rm(scratch, { recursive: true, force: true });
 
   const commits = (await git("log", "--reverse", "--format=%h %s", `${headBefore}..HEAD`))
@@ -502,6 +543,7 @@ async function main(): Promise<number> {
     const prompt = await promptFor(
       "implement",
       statusBlock(report, await nextSessionNumber(), options),
+      options,
     );
     console.log(render(report));
     console.log("\n--- command ---\n");
