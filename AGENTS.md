@@ -59,7 +59,9 @@ whatever shared modules you need.
    (`SPEC.md`, section 6).
 8. **Git.** Commit often, with messages starting `agent: `. Use only
    `status`, `diff`, `log`, `show`, `add`, `commit`, `mv`, `rm`, `restore`.
-   No pushing, tagging, amending, branch or history changes.
+   No pushing, tagging, amending, branch or history changes. A commit message
+   is a subject and, if needed, a body: no `Co-Authored-By` trailer and no
+   "Generated with" line.
 9. **Decide and record.** When the spec leaves a choice open, choose the
    simpler option and add a line to `agent-notes/DECISIONS.md`.
 

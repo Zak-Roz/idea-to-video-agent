@@ -57,6 +57,8 @@ const GUARDED_TOOLS = "Read|Edit|Write|MultiEdit|NotebookEdit|Bash";
 export function agentSettings(): Record<string, unknown> {
   const inRepo = (path: string): string => resolve(ROOT, path);
   return {
+    // Commits belong to the repository's owner: no co-author trailer, no "generated with" line.
+    attribution: { commit: "", pr: "" },
     permissions: {
       allow: ["Read", "Edit", "Write", "Bash", ...DOC_DOMAINS.map((d) => `WebFetch(domain:${d})`)],
       deny: ["Read(./.env)", "Read(./.env.local)"],
