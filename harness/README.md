@@ -104,10 +104,14 @@ started with the flags in `harness/session.ts`:
   tag, rewritten history, a tampered log, a session outside the sandbox and a
   crash each ended the way the diagram says.
 
-Not checked: the reviewer step end to end. The Codex login on this machine had
-expired, so `codex exec` stopped at sign-in. The runner treats a review with
-no verdict as "could not run", starts no fix session on it, and says so in the
-report; `npm run agent:build -- --review-only` runs the review later.
+- The reviewer, started with the runner's flags: Codex read a file, could not
+  create one ("the filesystem is read-only"), and its last line was parsed as
+  the verdict. A review with no verdict (the first attempt stopped at an expired
+  sign-in) is treated as "could not run": no fix session is started on it, the
+  report says so, and `npm run agent:build -- --review-only` runs it later.
+
+Not checked: a full review of a real implementation. That happens for the
+first time in the first run.
 
 ## Known limits
 
