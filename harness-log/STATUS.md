@@ -1,0 +1,36 @@
+# Status
+
+Written by the runner from the output of `npm run verify`. Do not edit.
+
+**18 of 18 acceptance criteria met.**
+
+| Step | Result |
+|------|--------|
+| contract | ok |
+| typecheck | ok |
+| lint | ok |
+| architecture | ok |
+| fakes | ok |
+| unit | ok |
+| acceptance | ok |
+
+| Criterion | Result | First failure |
+|-----------|--------|---------------|
+| AC-01 line extraction | pass |  |
+| AC-02 quoted line | pass |  |
+| AC-03 generated line | pass |  |
+| AC-04 normalizer | pass |  |
+| AC-05 verbatim gate | pass |  |
+| AC-06 truncation | pass |  |
+| AC-07 duration | pass |  |
+| AC-08 shot clips | pass |  |
+| AC-09 assembly | pass |  |
+| AC-10 final qc | pass |  |
+| AC-11 resume | pass |  |
+| AC-12 cache | pass |  |
+| AC-13 budget | pass |  |
+| AC-14 reporting | pass |  |
+| AC-15 preflight | pass |  |
+| AC-16 typecheck, lint and architecture rules | pass |  |
+| AC-17 pronunciation | pass |  |
+| AC-18 keyframes | pass |  |
