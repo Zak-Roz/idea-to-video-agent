@@ -1,0 +1,18 @@
+{
+  "tag": "contract-v1",
+  "protected": [
+    "SPEC.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "biome.json",
+    "tsconfig.json",
+    "vitest.config.ts",
+    ".github",
+    "harness",
+    "src/contracts",
+    "test/acceptance",
+    "test/fakes",
+    "test/support"
+  ],
+  "runnerOwned": ["harness-log"]
+}

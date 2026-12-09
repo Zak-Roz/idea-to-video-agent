@@ -1,0 +1,115 @@
+# Development harness
+
+The system in which a coding agent implements `SPEC.md` without a person in the
+loop. The product pipeline (idea to video) is one system; this is the other.
+
+## One command
+
+```bash
+AGENT_CMD=claude npm run agent:build
+```
+
+```text
+person      writes SPEC.md, the contract types, the fake providers and the
+            acceptance tests; reviews them; locks them:  git tag contract-v1
+               |
+runner      preflight: clean tree, tag present, protected files match the tag
+               |
+               v
+        +--> verify -----------------> every criterion met? --yes--> reviewer
+        |      (the only judge)              | no                  (other vendor,
+        |                                    v                      read-only)
+        |    agent session: clean context, sandbox, turn/spend/time caps    |
+        |      |                                                     approve | changes
+        |      v                                                        |       v
+        |    inspect: tag moved? history rewritten? protected files     |   one fix session
+        |    changed? ran outside the sandbox?  -> discard the session  |       |
+        |      |                                                        v       v
+        +------+   stop when: done | 3 sessions with no new criterion | session cap
+                                                                    report
+```
+
+Exit codes: 0 every criterion met, 1 stalled, 2 cannot start, 3 session cap
+reached, 4 the agent could not run. Like the product pipeline, the runner
+either finishes or stops with a report; it does not loop forever and it does
+not hand over something weaker.
+
+## The principle: the agent never grades itself
+
+| Question | Who answers | From what |
+|----------|-------------|-----------|
+| Is a criterion met? | `harness/verify.ts` | Test results. The agent's own summary is recorded and never used |
+| Did the session behave? | `harness/run.ts` | git: tag, branch, history, protected paths |
+| When to stop? | `harness/run.ts` | Criteria count across sessions, session cap |
+| Is the result any good beyond the tests? | Codex, read-only | The code against `SPEC.md` |
+| What happened? | `harness/run.ts` | Its own log; `REPORT.md` is generated, not written by an agent |
+
+## What an agent session cannot do, and what stops it
+
+| It cannot | Because |
+|-----------|---------|
+| Edit the spec, the contract types, the tests, the fakes, the gate or CI | Guard hook refuses the file tools; the OS sandbox makes those paths read-only for every process; the runner compares them with the tag after the session and discards the session if they differ; CI repeats the comparison |
+| Move the contract tag or rewrite history | Sandbox denies writes to `.git/refs/tags`; the runner checks the tag and that the old HEAD is an ancestor of the new one |
+| Spend money on generation | No API key in its environment; `.env` is unreadable (hook, permission rule, sandbox); the network is closed except the package registry and documentation |
+| Publish | Environment built from nothing: no GitHub token, git credential helpers disabled; `git push` refused by the hook |
+| Pass by suppressing checks | The gate fails on `@ts-ignore`, `biome-ignore` and the like under `src/` |
+| Pass by weakening the gate's commands | The gate calls the tools directly, not through `package.json` scripts |
+| Run forever | Caps on turns, estimated spend and wall-clock time per session; cap on sessions; stall detection |
+| See the owner's private notes | Claude Code's auto-memory is turned off for sessions; user-level plugins, skills and MCP servers are not loaded |
+
+The limits are in `harness/session.ts`. None of them relies on the agent
+choosing to comply.
+
+## Files
+
+| Path | What |
+|------|------|
+| `harness/verify.ts` | The gate: `npm run verify` |
+| `harness/run.ts` | The runner: `npm run agent:build` |
+| `harness/session.ts` | How a session is started and confined |
+| `harness/guard.mjs` | PreToolUse hook: blocks and explains |
+| `harness/protected.json`, `harness/contract.ts` | What is locked, and the check against the tag |
+| `harness/architecture.ts` | Layout rules of `SPEC.md` section 12 |
+| `harness/prompts/` | What the implementing agent and the reviewer are told |
+| `harness-log/` | Written by the runner: `LOG.md`, `STATUS.md`, `REPORT.md`, `review.md`, and under `sessions/` every transcript, the settings each session ran with, and the gate's output after it |
+| `agent-notes/` | Written by the agent: progress for the next session, decisions, questions about the contract |
+
+## Changing the contract
+
+An agent that thinks a locked file is wrong writes to
+`agent-notes/CONTRACT-ISSUES.md` and carries on. A person reads it, edits the
+contract, creates the next tag and updates `harness/protected.json` in the same
+commit. The live spike against OpenRouter will do exactly this for `SPEC.md`,
+section 11.
+
+## What was checked, and how
+
+Checked on 2026-12-09 with Claude Code 2.1.334 on macOS, in headless sessions
+started with the flags in `harness/session.ts`:
+
+- The guard hook refused an edit of `SPEC.md`, `git push` and reading `.env`,
+  and let ordinary work through.
+- With the sandbox on, appending to `SPEC.md` from the shell and from a Node
+  script both failed with "operation not permitted"; `example.com` was
+  unreachable and `openrouter.ai` reachable; `npm run verify -- --contract-only`
+  passed inside the sandbox.
+- With auto-memory disabled the session reported no project memory in context;
+  without it, it listed the owner's notes.
+- The turn cap ended a session with `error_max_turns`.
+
+## Known limits
+
+- The acceptance tests and the implementation are written by models of the same
+  family, in separate sessions. Shared blind spots are possible. The checks
+  against that are a person's review of the tests before the lock and a
+  reviewer from another vendor after.
+- Nothing has run the acceptance tests against a real implementation yet, so
+  a test may turn out to be wrong or impossible to satisfy. That is what
+  `agent-notes/CONTRACT-ISSUES.md` is for; the runner reports a stall rather
+  than letting the agent edit the test.
+- The OpenRouter adapters cannot be verified offline. The agent writes them
+  from the documentation; the live criteria (AC-L1 to AC-L4) are run by a
+  person with a key. This is the largest gap in the autonomy.
+- The sandbox is Claude Code's (Seatbelt on macOS, also Linux). The runner
+  refuses to keep a session that did not report running inside it.
+- Spend figures are Claude Code's estimates at list prices.
