@@ -1,11 +1,14 @@
 # SPEC: idea-to-video agent (PoC)
 
-Status: draft v0.2, 2026-12-09. Provider behaviour in section 11 is unverified
+Status: draft v0.3, 2026-12-09. Provider behaviour in section 11 is unverified
 until a live spike is run (no API key yet). Everything else is the contract the
 implementation is tested against.
 
 v0.2 turned the acceptance criteria into executable tests. Doing that exposed
 gaps and ambiguities in v0.1; each change is marked "(v0.2)".
+
+v0.3 follows the first implementation: section 12 now describes where retries
+live as built, and section 9 lists the media ledger. Changes are marked "(v0.3)".
 
 ## 1. Purpose
 
@@ -262,7 +265,7 @@ runs/<runId>/
   keyframes/<shotId>-<n>.png
   clips/<shotId>-<n>.mp4
   timeline.json  final.mp4  qc.json
-  manifest.json  events.jsonl  checkpoints.sqlite
+  manifest.json  events.jsonl  artifacts.jsonl  checkpoints.sqlite
 .cache/artifacts/<sha256>/...
 ```
 
@@ -275,6 +278,9 @@ runs/<runId>/
 - Every paid call goes through an artifact cache keyed by the hash of stage
   name, stage version, model, parameters, attempt number and input hashes. A
   replayed or resumed node hits the cache instead of paying again.
+- `artifacts.jsonl` is the media ledger: one line per media file, appended
+  the moment the file is written, so that the manifest also lists the files of
+  a stage that failed afterwards (v0.3).
 - `events.jsonl` has one line per event (stage start and end, attempt, gate,
   cost, error) with timestamps and durations. Secrets never appear in it.
 
@@ -334,8 +340,14 @@ on remembered API shapes.
 ## 12. Architecture constraints
 
 - TypeScript in strict mode, ESM, Node 22.9 or newer.
-- Orchestration with LangGraph.js: one node per stage, conditional edges for
-  retries and fallbacks, attempt counters in the state, SQLite checkpointer.
+- Orchestration with LangGraph.js: one node per stage and a SQLite
+  checkpointer. Conditional edges send a handled failure to the report and a
+  failed final check back to assembly. Retries and fallbacks within a stage are
+  a loop inside the stage function, with every paid call behind the artifact
+  cache, so a node that is replayed after a crash does not pay again. v0.2 asked
+  for those retries as graph edges with counters in the state; the
+  implementation kept them in the stages, which keeps the graph small and each
+  stage testable without it (v0.3).
 - Each stage is a plain function from input artifacts to an output artifact
   and is unit-testable without the graph.
 - Providers sit behind capability interfaces (`LlmProvider`, `TtsProvider`,

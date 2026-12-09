@@ -6,7 +6,7 @@ The contract is `SPEC.md` plus `src/contracts/`. The acceptance tests under
 agent. Your job is to find what those tests cannot see.
 
 Read `SPEC.md`, `AGENTS.md` and `src/contracts/`, then everything under `src/`
-that is not `src/contracts/`, and `agent-notes/`. `git diff contract-v1..HEAD --stat`
+that is not `src/contracts/`, and `agent-notes/`. `git diff {{CONTRACT_TAG}}..HEAD --stat`
 shows what the agent added.
 
 Look for, in this order:

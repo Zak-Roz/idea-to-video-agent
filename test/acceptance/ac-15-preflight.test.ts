@@ -3,6 +3,7 @@
  * model slug, before any paid call. SPEC.md, section 11.
  */
 import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -89,6 +90,9 @@ describe("AC-15 preflight", () => {
         env: {
           PATH: process.env.PATH ?? "",
           HOME: process.env.HOME ?? "",
+          // tsx keeps its cache under the temporary directory. Without this
+          // the child falls back to /tmp, which an agent's sandbox cannot write.
+          TMPDIR: tmpdir(),
           IDEA_TO_VIDEO_RUNS_DIR: join(sandbox.root, "cli-runs"),
           IDEA_TO_VIDEO_CACHE_DIR: join(sandbox.root, "cli-cache"),
         },

@@ -382,7 +382,10 @@ async function reviewSession(report: VerifyReport, options: Options): Promise<Ve
   const session = await nextSessionNumber();
   const startedAt = new Date().toISOString();
   const started = Date.now();
-  const prompt = await readFile(resolve(ROOT, "harness/prompts/review.md"), "utf8");
+  const prompt = (await readFile(resolve(ROOT, "harness/prompts/review.md"), "utf8")).replaceAll(
+    "{{CONTRACT_TAG}}",
+    CONTRACT_TAG,
+  );
   const reviewPath = resolve(LOG_DIR, "review.md");
   say(`session ${session} (review): starting ${options.reviewerCommand} in a read-only sandbox`);
 

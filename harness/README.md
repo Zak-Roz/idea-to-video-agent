@@ -11,7 +11,7 @@ AGENT_CMD=claude npm run agent:build
 
 ```text
 person      writes SPEC.md, the contract types, the fake providers and the
-            acceptance tests; reviews them; locks them:  git tag contract-v1
+            acceptance tests; reviews them; locks them with a git tag (contract-v2 now)
                |
 runner      preflight: clean tree, tag present, protected files match the tag
                |
