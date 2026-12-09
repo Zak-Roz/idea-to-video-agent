@@ -21,6 +21,7 @@ import {
   ProviderError,
 } from "../contracts/index.js";
 import { StageFailure } from "../core/errors.js";
+import { askJudge } from "../core/judge.js";
 import { isPortrait916, probe } from "../core/media.js";
 import type { RunContext } from "../core/run-context.js";
 
@@ -112,7 +113,8 @@ async function makeKeyframe(
   let lastGate: GateName | null = null;
   let lastProblem = "no image was produced";
 
-  for (let attempt = 1; attempt <= ATTEMPTS.keyframesPerShot; attempt += 1) {
+  const allowed = ctx.allowed(ATTEMPTS.keyframesPerShot);
+  for (let attempt = 1; attempt <= allowed; attempt += 1) {
     ctx.attempt("keyframes", attempt, shotId);
     const gate = (name: GateName, verdict: GateResult["verdict"], details: string, rel: string) =>
       ctx.gate({
@@ -170,35 +172,30 @@ async function makeKeyframe(
 
     const task: LlmTask =
       kind === "dialogue" ? "dialogue_keyframe_judge" : "establishing_keyframe_judge";
-    const schema: z.ZodType =
+    const schema: z.ZodType<Record<string, unknown>> =
       kind === "dialogue" ? DialogueKeyframeJudgeSchema : EstablishingKeyframeJudgeSchema;
-    let answers: Record<string, unknown> | null = null;
-    let judgeProblem = "";
-    try {
-      const raw = await ctx.services.llm(
-        "keyframes",
-        {
-          task,
-          model: ctx.models.judge,
-          prompt: judgePrompt(script, kind),
-          schema,
-          media: [{ kind: "image", path: ctx.abs(rel) }],
-        },
-        attempt,
-      );
-      const parsed = schema.safeParse(raw);
-      if (parsed.success) answers = parsed.data as Record<string, unknown>;
-      else judgeProblem = "the judge's answer did not match its schema";
-    } catch (error) {
-      if (!(error instanceof ProviderError)) throw error;
-      judgeProblem = `the judge could not be asked: ${error.message}`;
+    const judged = await askJudge<Record<string, unknown>>(
+      ctx,
+      "keyframes",
+      {
+        task,
+        model: ctx.models.judge,
+        prompt: judgePrompt(script, kind),
+        media: [{ kind: "image", path: ctx.abs(rel) }],
+      },
+      schema,
+      attempt,
+    );
+    if (!judged.verdict) {
+      // No verdict says nothing about the image, so it is not replaced (SPEC.md, 7.6).
+      gate("keyframe.judge", "fail", judged.problem, rel);
+      throw new StageFailure({
+        stage: "keyframes",
+        gate: "keyframe.judge",
+        message: `The keyframe judge gave no verdict on ${rel}: ${judged.problem}.`,
+      });
     }
-    if (answers === null) {
-      gate("keyframe.judge", "fail", judgeProblem, rel);
-      lastGate = "keyframe.judge";
-      lastProblem = judgeProblem;
-      continue;
-    }
+    const answers = judged.answer;
 
     const { verdict, problems } = verdictOf(answers);
     const notes = typeof answers.notes === "string" && answers.notes !== "" ? answers.notes : "";
@@ -222,7 +219,7 @@ async function makeKeyframe(
   throw new StageFailure({
     stage: "keyframes",
     gate: lastGate,
-    message: `No usable ${kind} keyframe after ${ATTEMPTS.keyframesPerShot} attempts: ${lastProblem}.`,
+    message: `No usable ${kind} keyframe after ${allowed} attempts: ${lastProblem}.`,
   });
 }
 

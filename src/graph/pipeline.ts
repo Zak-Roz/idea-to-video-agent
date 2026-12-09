@@ -174,7 +174,7 @@ function build(ctx: RunContext, saver: SqliteSaver) {
           need(s.line, "line"),
           need(s.timeline, "timeline"),
           s.assembleAttempt,
-          ATTEMPTS.assemble,
+          ctx.allowed(ATTEMPTS.assemble),
         );
         if (result.passed) {
           return { qcPassed: true, final: result.final, artifacts: result.artifacts };
@@ -209,20 +209,62 @@ function build(ctx: RunContext, saver: SqliteSaver) {
 }
 
 /**
- * Runs the graph for `ctx.runId`. With an idea it starts a new run; with
- * `null` it continues from the last checkpoint. Returns the final state.
+ * Where a rewound run re-enters the graph: the node whose output the failed
+ * stage consumes. Writing to the state "as" that node makes its outgoing edge
+ * pick the failed stage as the next node.
  */
-export async function runGraph(ctx: RunContext, idea: string | null): Promise<State> {
+const REWIND_AS: Partial<Record<StageName, string>> = {
+  script: "intake",
+  speech: "writeScript",
+  keyframes: "speech",
+  shots: "makeKeyframes",
+  assemble: "shots",
+  "final-qc": "shots",
+};
+
+export type GraphStart =
+  /** A new run. */
+  | { idea: string }
+  /**
+   * Continue a run. A crashed run continues from its last checkpoint. A run
+   * that ended on a failed gate or the cost cap names its failed stage in
+   * `rewindTo`: the graph goes back to just before that stage and runs it again.
+   */
+  | { resume: true; rewindTo: StageName | null };
+
+/**
+ * Runs the graph for `ctx.runId`. Returns false when there was nothing to do:
+ * the run had already ended and is not to be rewound.
+ */
+export async function runGraph(ctx: RunContext, start: GraphStart): Promise<boolean> {
   const saver = SqliteSaver.fromConnString(ctx.abs("checkpoints.sqlite"));
   try {
     const graph = build(ctx, saver);
     const config = { configurable: { thread_id: ctx.runId }, recursionLimit: 50 };
-    if (idea === null) {
-      const snapshot = await graph.getState(config);
-      if (snapshot.next.length === 0) return snapshot.values as State;
-      return (await graph.invoke(null, config)) as State;
+    if ("idea" in start) {
+      await graph.invoke({ idea: start.idea }, config);
+      return true;
     }
-    return (await graph.invoke({ idea }, config)) as State;
+    const snapshot = await graph.getState(config);
+    if (snapshot.next.length > 0) {
+      await graph.invoke(null, config);
+      return true;
+    }
+    const asNode = start.rewindTo === null ? undefined : REWIND_AS[start.rewindTo];
+    if (asNode === undefined) return false;
+    const values = snapshot.values as State;
+    const reassemble = start.rewindTo === "assemble" || start.rewindTo === "final-qc";
+    await graph.updateState(
+      config,
+      {
+        outcome: null,
+        qcPassed: false,
+        ...(reassemble ? { assembleAttempt: values.assembleAttempt + 1 } : {}),
+      },
+      asNode,
+    );
+    await graph.invoke(null, config);
+    return true;
   } finally {
     saver.db.close();
   }

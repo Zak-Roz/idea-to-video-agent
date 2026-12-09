@@ -44,6 +44,18 @@ type EventBody = RunEvent extends infer E
 export interface RunOptions {
   quality: "draft" | "final";
   maxCostUsd: number;
+  /** Read from the cache only what this run wrote itself (SPEC.md, section 9). */
+  fresh: boolean;
+  /**
+   * How many full sets of attempts each stage may use: 1, plus one for every
+   * `--resume` after a failed gate (SPEC.md, section 8).
+   */
+  rounds: number;
+}
+
+/** The options stored in `input.json`; `rounds` is derived again on every resume. */
+export function storedOptions(options: RunOptions): Omit<RunOptions, "rounds"> {
+  return { quality: options.quality, maxCostUsd: options.maxCostUsd, fresh: options.fresh };
 }
 
 export interface RunContextInit {
@@ -110,6 +122,11 @@ export class RunContext {
       image: (stage, request) => this.image(stage, request),
       video: (stage, request) => this.video(stage, request),
     };
+  }
+
+  /** Attempts a stage may use in this run: its set from `ATTEMPTS`, once per round. */
+  allowed(perRound: number): number {
+    return perRound * this.options.rounds;
   }
 
   abs(relPath: string): string {
@@ -197,9 +214,11 @@ export class RunContext {
     call: () => Promise<T>;
     toCache: (response: T) => { json: unknown; blob?: Uint8Array };
     fromCache: (json: unknown, blob: Uint8Array | undefined) => T;
+    /** A response that fails this is paid for but never stored, so asking again is a new call. */
+    cacheable?: (response: T) => boolean;
   }): Promise<T> {
     const key = ArtifactCache.key({ version: STAGE_VERSION, ...(args.key as object) });
-    const hit = await this.cache.get(key);
+    const hit = await this.cache.get(key, this.options.fresh ? { onlyWrittenBy: this.runId } : {});
     if (hit !== null) {
       this.emit({ type: "cache_hit", stage: args.stage, model: args.model });
       return args.fromCache(hit.json, hit.blob);
@@ -234,7 +253,9 @@ export class RunContext {
     };
     this.spentUsd += entry.usd;
     this.emit({ type: "cost", entry });
-    await this.cache.put(key, args.toCache(response));
+    if (args.cacheable === undefined || args.cacheable(response)) {
+      await this.cache.put(key, args.toCache(response), this.runId);
+    }
     return response;
   }
 
@@ -259,6 +280,8 @@ export class RunContext {
       call: () => this.gateway.llm.generateObject(request),
       toCache: (r) => ({ json: { object: r.object, costUsd: r.costUsd } }),
       fromCache: (json) => json as { object: unknown; costUsd: number | null },
+      // An answer outside its schema says nothing; it must not be replayed (SPEC.md, 7.6).
+      cacheable: (r) => request.schema.safeParse(r.object).success,
     });
     return response.object;
   }

@@ -14,6 +14,7 @@ import type {
 import { ATTEMPTS, LIMITS, PronunciationJudgeSchema, ProviderError } from "../contracts/index.js";
 import { StageFailure } from "../core/errors.js";
 import { sha256 } from "../core/hash.js";
+import { askJudge } from "../core/judge.js";
 import { padTake, probe } from "../core/media.js";
 import type { RunContext } from "../core/run-context.js";
 import { describeFindings, lintPronunciation } from "../core/text.js";
@@ -54,32 +55,28 @@ async function judgePronunciation(
     "Is any word mispronounced or stressed wrongly? Answer anyWordMispronounced with yes,",
     "no or unsure; list the words in question and say what is wrong in notes.",
   ].join("\n");
-  try {
-    const raw = await ctx.services.llm(
-      "speech",
-      {
-        task: "pronunciation_judge",
-        model: ctx.models.judge,
-        prompt,
-        schema: PronunciationJudgeSchema,
-        media: [{ kind: "audio", path: takePath }],
-      },
-      attempt,
-    );
-    const parsed = PronunciationJudgeSchema.safeParse(raw);
-    if (!parsed.success) {
-      return { answer: "unsure", details: "the judge's answer did not match its schema" };
-    }
-    const { anyWordMispronounced, words, notes } = parsed.data;
-    const listed = words.length > 0 ? ` words: ${words.join(", ")}.` : "";
-    return {
-      answer: anyWordMispronounced,
-      details: `judge answered ${anyWordMispronounced}.${listed}${notes ? ` ${notes}` : ""}`,
-    };
-  } catch (error) {
-    if (!(error instanceof ProviderError)) throw error;
-    return { answer: "unsure", details: `the judge could not be asked: ${error.message}` };
+  const judged = await askJudge(
+    ctx,
+    "speech",
+    {
+      task: "pronunciation_judge",
+      model: ctx.models.judge,
+      prompt,
+      media: [{ kind: "audio", path: takePath }],
+    },
+    PronunciationJudgeSchema,
+    attempt,
+  );
+  if (!judged.verdict) {
+    // A soft check: no verdict is a warning, and the take is kept (SPEC.md, 7.6).
+    return { answer: "unsure", details: `${judged.problem}; the take is kept` };
   }
+  const { anyWordMispronounced, words, notes } = judged.answer;
+  const listed = words.length > 0 ? ` words: ${words.join(", ")}.` : "";
+  return {
+    answer: anyWordMispronounced,
+    details: `judge answered ${anyWordMispronounced}.${listed}${notes ? ` ${notes}` : ""}`,
+  };
 }
 
 export async function speechStage(
@@ -95,7 +92,8 @@ export async function speechStage(
   let lastGate: GateName | null = null;
   let lastProblem = "no take was produced";
 
-  for (let attempt = 1; attempt <= ATTEMPTS.speech; attempt += 1) {
+  const allowed = ctx.allowed(ATTEMPTS.speech);
+  for (let attempt = 1; attempt <= allowed; attempt += 1) {
     ctx.attempt("speech", attempt);
     const gate = (
       name: GateName,
@@ -232,7 +230,7 @@ export async function speechStage(
       gate("speech.pronunciation", "warn", judged.details, [takeRel], false);
       return { take, artifacts };
     }
-    if (!pronunciationRetryUsed && attempt < ATTEMPTS.speech) {
+    if (!pronunciationRetryUsed && attempt < allowed) {
       pronunciationRetryUsed = true;
       complainedTake = take;
       gate(
@@ -245,13 +243,11 @@ export async function speechStage(
       continue;
     }
     // The check is soft: one new take at most, then the complaint stays on record.
-    gate(
-      "speech.pronunciation",
-      "warn",
-      `${judged.details} Kept: the one new take this check may ask for was already made.`,
-      [takeRel],
-      false,
-    );
+    const why =
+      complainedTake !== null
+        ? `this check already asked for its one new take after take ${complainedTake.attempt}`
+        : "no attempt is left for a new take";
+    gate("speech.pronunciation", "warn", `${judged.details} Kept: ${why}.`, [takeRel], false);
     return { take, artifacts };
   }
 
@@ -272,6 +268,6 @@ export async function speechStage(
   throw new StageFailure({
     stage: "speech",
     gate: lastGate,
-    message: `No take passed after ${ATTEMPTS.speech} attempts: ${lastProblem}.`,
+    message: `No take passed after ${allowed} attempts: ${lastProblem}.`,
   });
 }

@@ -7,7 +7,7 @@ import { ProviderError } from "../contracts/index.js";
 import { StageFailure } from "../core/errors.js";
 import { sha256 } from "../core/hash.js";
 import { ffmpegVersion, runProcess } from "../core/media.js";
-import type { RunContext } from "../core/run-context.js";
+import { type RunContext, storedOptions } from "../core/run-context.js";
 import { parseIdea } from "../core/text.js";
 
 export const MIN_FFMPEG_MAJOR = 6;
@@ -108,6 +108,6 @@ export async function intakeStage(ctx: RunContext, idea: string): Promise<Intake
   const line = parsed.quotedLine === null ? null : makeLine(parsed.quotedLine, "quoted");
   if (line !== null) await ctx.writeJson("line.json", line);
   const brief: Brief = { runId: ctx.runId, idea, line, language: "en" };
-  await ctx.writeJson("input.json", { ...brief, options: ctx.options });
+  await ctx.writeJson("input.json", { ...brief, options: storedOptions(ctx.options) });
   return { line };
 }

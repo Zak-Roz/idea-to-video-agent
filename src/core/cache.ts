@@ -12,6 +12,11 @@ export interface CacheEntry {
   blob?: Uint8Array;
 }
 
+/** Restricts a read to entries written by one run (a fresh run, SPEC.md section 9). */
+export interface CacheReadOptions {
+  onlyWrittenBy?: string;
+}
+
 const CACHE_FORMAT = 1;
 
 export class ArtifactCache {
@@ -21,14 +26,15 @@ export class ArtifactCache {
     return sha256(stableJson({ format: CACHE_FORMAT, parts }));
   }
 
-  async get(key: string): Promise<CacheEntry | null> {
+  async get(key: string, options: CacheReadOptions = {}): Promise<CacheEntry | null> {
     const entryDir = join(this.dir, key);
-    let meta: { json: unknown; hasBlob: boolean };
+    let meta: { json: unknown; hasBlob: boolean; writer?: string };
     try {
       meta = JSON.parse(await readFile(join(entryDir, "entry.json"), "utf8")) as typeof meta;
     } catch {
       return null;
     }
+    if (options.onlyWrittenBy !== undefined && meta.writer !== options.onlyWrittenBy) return null;
     if (!meta.hasBlob) return { json: meta.json };
     try {
       return { json: meta.json, blob: new Uint8Array(await readFile(join(entryDir, "blob"))) };
@@ -37,14 +43,15 @@ export class ArtifactCache {
     }
   }
 
-  async put(key: string, entry: CacheEntry): Promise<void> {
+  /** Writes an entry, replacing any older one; `writer` is the run id that paid for it. */
+  async put(key: string, entry: CacheEntry, writer: string): Promise<void> {
     const entryDir = join(this.dir, key);
     const staging = join(this.dir, `.staging-${key}-${randomBytes(4).toString("hex")}`);
     await mkdir(staging, { recursive: true });
     if (entry.blob !== undefined) await writeFile(join(staging, "blob"), entry.blob);
     await writeFile(
       join(staging, "entry.json"),
-      JSON.stringify({ json: entry.json, hasBlob: entry.blob !== undefined }),
+      JSON.stringify({ json: entry.json, hasBlob: entry.blob !== undefined, writer }),
     );
     await rm(entryDir, { recursive: true, force: true });
     await rename(staging, entryDir);

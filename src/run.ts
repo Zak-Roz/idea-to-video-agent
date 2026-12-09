@@ -4,7 +4,7 @@
  * graph, and turns the manifest into the result the command line prints.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { modelsByRole } from "./config/models.js";
@@ -17,7 +17,7 @@ import type {
   RunStatus,
 } from "./contracts/index.js";
 import { EXIT, LIMITS, ManifestSchema, STAGE_NAMES } from "./contracts/index.js";
-import { RunContext, type RunOptions, redactWith } from "./core/run-context.js";
+import { RunContext, type RunOptions, redactWith, storedOptions } from "./core/run-context.js";
 import { realSleep } from "./core/services.js";
 import { runGraph } from "./graph/pipeline.js";
 
@@ -78,17 +78,42 @@ function rejected(deps: PipelineDeps, runId: string, message: string): RunResult
   };
 }
 
+/**
+ * Sets of attempts each stage may use: one, plus one for every earlier
+ * invocation of this run that ended on a failed gate. Each such invocation
+ * left a `run_end` event with status `failed` (a crash leaves none).
+ */
+function roundsOf(runDir: string): number {
+  const eventsPath = join(runDir, "events.jsonl");
+  if (!existsSync(eventsPath)) return 1;
+  const failedEnds = readFileSync(eventsPath, "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as { type?: string; status?: string })
+    .filter((event) => event.type === "run_end" && event.status === "failed").length;
+  return 1 + failedEnds;
+}
+
 export async function runPipeline(request: RunRequest, deps: PipelineDeps): Promise<RunResult> {
   const now = deps.now ?? (() => new Date());
   const secrets = deps.secrets ?? [];
   let runId: string;
   let idea: string;
   let options: RunOptions;
-  let resuming: boolean;
+  /** Set when continuing a run; `previous` is its manifest if it had ended. */
+  let resume: { previous: Manifest | null; stored: Record<string, unknown> } | null = null;
 
   if (request.resumeRunId !== undefined) {
     runId = request.resumeRunId;
-    const inputPath = join(deps.runsDir, runId, "input.json");
+    if (request.fresh === true) {
+      return rejected(
+        deps,
+        RUN_ID_PATTERN.test(runId) ? runId : "invalid-run-id",
+        "--fresh starts a new run and cannot be combined with --resume.",
+      );
+    }
+    const runDir = join(deps.runsDir, runId);
+    const inputPath = join(runDir, "input.json");
     if (!RUN_ID_PATTERN.test(runId) || !existsSync(inputPath)) {
       return rejected(
         deps,
@@ -96,24 +121,31 @@ export async function runPipeline(request: RunRequest, deps: PipelineDeps): Prom
         `There is no run ${redactWith(secrets, runId)} in ${deps.runsDir} to resume.`,
       );
     }
-    const stored = JSON.parse(await readFile(inputPath, "utf8")) as {
+    const stored = JSON.parse(await readFile(inputPath, "utf8")) as Record<string, unknown> & {
       idea: string;
       options?: Partial<RunOptions>;
     };
+    const manifestPath = join(runDir, "manifest.json");
+    const previous = existsSync(manifestPath)
+      ? ManifestSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")))
+      : null;
     idea = stored.idea;
     options = {
       quality: request.quality ?? stored.options?.quality ?? "draft",
       maxCostUsd: request.maxCostUsd ?? stored.options?.maxCostUsd ?? LIMITS.defaultMaxCostUsd,
+      fresh: stored.options?.fresh ?? false,
+      rounds: roundsOf(runDir),
     };
-    resuming = true;
+    resume = { previous, stored };
   } else {
     runId = newRunId(now());
     idea = request.idea ?? "";
     options = {
       quality: request.quality ?? "draft",
       maxCostUsd: request.maxCostUsd ?? LIMITS.defaultMaxCostUsd,
+      fresh: request.fresh ?? false,
+      rounds: 1,
     };
-    resuming = false;
   }
 
   const runDir = join(deps.runsDir, runId);
@@ -131,19 +163,39 @@ export async function runPipeline(request: RunRequest, deps: PipelineDeps): Prom
     sleep: deps.sleep ?? realSleep,
     now,
   });
-  if (!resuming) {
-    await ctx.writeJson("input.json", { runId, idea, line: null, language: "en", options });
-    ctx.emit({ type: "run_start", idea });
-  }
 
   const started = performance.now();
   const manifestPath = join(runDir, "manifest.json");
-  const alreadyFinished = resuming && existsSync(manifestPath);
-  if (!alreadyFinished) await runGraph(ctx, resuming ? null : idea);
+  let ran: boolean;
+  if (resume === null) {
+    await ctx.writeJson("input.json", {
+      runId,
+      idea,
+      line: null,
+      language: "en",
+      options: storedOptions(options),
+    });
+    ctx.emit({ type: "run_start", idea });
+    ran = await runGraph(ctx, { idea });
+  } else {
+    const status = resume.previous?.status;
+    const rewindable = status === "failed" || status === "budget_exceeded";
+    if (resume.previous !== null && !rewindable) {
+      // Passed or invalid: nothing to do, the same result is reported.
+      ran = false;
+    } else {
+      // The cap and quality given now apply to later resumes too.
+      await ctx.writeJson("input.json", { ...resume.stored, options: storedOptions(options) });
+      ran = await runGraph(ctx, {
+        resume: true,
+        rewindTo: rewindable ? (resume.previous?.failure?.stage ?? null) : null,
+      });
+    }
+  }
 
   const manifest = ManifestSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")));
   const exitCode = EXIT_BY_STATUS[manifest.status];
-  if (!alreadyFinished) {
+  if (ran) {
     ctx.emit({
       type: "run_end",
       status: manifest.status,

@@ -111,7 +111,8 @@ export async function scriptStage(
   let lastGate: GateName | null = null;
   let lastProblem = "no script was produced";
 
-  for (let attempt = 1; attempt <= ATTEMPTS.script; attempt += 1) {
+  const allowed = ctx.allowed(ATTEMPTS.script);
+  for (let attempt = 1; attempt <= allowed; attempt += 1) {
     ctx.attempt("script", attempt);
     let raw: unknown;
     try {
@@ -209,6 +210,6 @@ export async function scriptStage(
   throw new StageFailure({
     stage: "script",
     gate: lastGate,
-    message: `No usable script after ${ATTEMPTS.script} attempts: ${lastProblem}.`,
+    message: `No usable script after ${allowed} attempts: ${lastProblem}.`,
   });
 }

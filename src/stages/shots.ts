@@ -17,6 +17,7 @@ import type {
 } from "../contracts/index.js";
 import { ATTEMPTS, LIMITS, LipJudgeSchema, ProviderError } from "../contracts/index.js";
 import { StageFailure } from "../core/errors.js";
+import { askJudge } from "../core/judge.js";
 import {
   detectBlack,
   detectFreeze,
@@ -142,31 +143,8 @@ const LIP_PROMPT = [
   "Answer each with yes, no or unsure, and use notes for anything that is wrong.",
 ].join("\n");
 
-async function askLipJudge(
-  ctx: RunContext,
-  sheets: string[],
-  attempt: number,
-  pass: number,
-): Promise<LipJudge | string> {
-  try {
-    const raw = await ctx.services.llm(
-      "shots",
-      {
-        task: "lip_judge",
-        model: ctx.models.judge,
-        prompt: `${LIP_PROMPT}\n(Check ${pass}.)`,
-        schema: LipJudgeSchema,
-        media: sheets.map((path) => ({ kind: "image" as const, path: ctx.abs(path) })),
-      },
-      attempt,
-    );
-    const parsed = LipJudgeSchema.safeParse(raw);
-    return parsed.success ? parsed.data : "the judge's answer did not match its schema";
-  } catch (error) {
-    if (!(error instanceof ProviderError)) throw error;
-    return `the judge could not be asked: ${error.message}`;
-  }
-}
+/** `none`: the judge gave no verdict, which says nothing about the clip (SPEC.md, 7.6). */
+type LipVerdict = "pass" | "fail" | "none";
 
 async function lipActivity(
   ctx: RunContext,
@@ -174,7 +152,7 @@ async function lipActivity(
   attempt: number,
   speech: { startSec: number; endSec: number },
   artifacts: MediaRef[],
-): Promise<{ verdict: "pass" | "fail"; details: string; evidence: string[] }> {
+): Promise<{ verdict: LipVerdict; details: string; evidence: string[] }> {
   const evidence: string[] = [];
   const notes: string[] = [];
   for (const [pass, fps] of [
@@ -187,11 +165,23 @@ async function lipActivity(
     ).map((path) => path.slice(ctx.runDir.length + 1));
     for (const sheet of sheets) artifacts.push(await ctx.media(sheet, "ffmpeg"));
     evidence.push(...sheets);
-    const answer = await askLipJudge(ctx, sheets, attempt, pass);
-    if (typeof answer === "string") {
-      notes.push(answer);
-      return { verdict: "fail", details: notes.join("; "), evidence };
+    const judged = await askJudge(
+      ctx,
+      "shots",
+      {
+        task: "lip_judge",
+        model: ctx.models.judge,
+        prompt: `${LIP_PROMPT}\n(Check ${pass}.)`,
+        media: sheets.map((path) => ({ kind: "image" as const, path: ctx.abs(path) })),
+      },
+      LipJudgeSchema,
+      attempt,
+    );
+    if (!judged.verdict) {
+      notes.push(`at ${fps} fps: ${judged.problem}`);
+      return { verdict: "none", details: notes.join("; "), evidence };
     }
+    const answer: LipJudge = judged.answer;
     const summary = `at ${fps} fps: same face ${answer.sameFaceThroughout}, mouth moves ${answer.mouthShapeChanges}${answer.notes ? ` (${answer.notes})` : ""}`;
     notes.push(summary);
     const answers = [answer.sameFaceThroughout, answer.mouthShapeChanges];
@@ -218,10 +208,13 @@ async function makeClip(
   artifacts: MediaRef[],
 ): Promise<ShotClip> {
   const resolution = ctx.options.quality === "final" ? "720p" : "480p";
-  const plan = [
+  // One set is two attempts on the primary and one on the fallback; a resume
+  // after a failed gate adds another set (SPEC.md, section 8).
+  const round = [
     ...Array<string>(ATTEMPTS.clipPrimary).fill(args.models.primary),
     ...Array<string>(ATTEMPTS.clipFallback).fill(args.models.fallback),
   ];
+  const plan = Array.from({ length: ctx.options.rounds }, () => round).flat();
   const speech = {
     startSec: LIMITS.leadInSec,
     endSec: LIMITS.leadInSec + args.take.speechSec,
@@ -306,7 +299,18 @@ async function makeClip(
 
     if (args.kind === "audio_driven") {
       const lip = await lipActivity(ctx, rel, attempt, speech, artifacts);
-      gate("clip.lip_activity", lip.verdict, lip.details, [rel, ...lip.evidence]);
+      const evidence = [rel, ...lip.evidence];
+      if (lip.verdict === "none") {
+        // The clip was never judged, so it is not replaced: the gate fails as it stands.
+        // The clip is in the cache, so a resume or a rerun pays only for the judge.
+        gate("clip.lip_activity", "fail", lip.details, evidence);
+        throw new StageFailure({
+          stage: "shots",
+          gate: "clip.lip_activity",
+          message: `The lip-activity judge gave no verdict on ${rel}: ${lip.details}.`,
+        });
+      }
+      gate("clip.lip_activity", lip.verdict, lip.details, evidence);
       if (lip.verdict === "fail") {
         lastGate = "clip.lip_activity";
         lastProblem = `${model}: no clear lip movement (${lip.details})`;
