@@ -53,6 +53,9 @@ export const LIMITS = {
   dialogueDurationSlackSec: 0.1,
 
   defaultMaxCostUsd: 3,
+
+  /** An ffmpeg or ffprobe process that runs longer than this is killed. */
+  toolTimeoutSec: 120,
 } as const;
 
 export const ATTEMPTS = {
@@ -62,6 +65,11 @@ export const ATTEMPTS = {
   clipPrimary: 2,
   clipFallback: 1,
   assemble: 2,
+  /**
+   * How often one artifact is put to a judge to get one verdict, when the
+   * call fails or the answer does not match its schema.
+   */
+  judgeAsks: 3,
   /** Retries of one call after a transport error. They are not attempts. */
   transportRetries: 3,
 } as const;

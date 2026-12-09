@@ -47,6 +47,12 @@ export interface RunRequest {
   maxCostUsd?: number;
   /** Defaults to "draft". */
   quality?: "draft" | "final";
+  /**
+   * Read from the artifact cache only what this run wrote itself, so that
+   * every call is made again (SPEC.md, section 9). For a new run only: with
+   * `resumeRunId` the request is invalid.
+   */
+  fresh?: boolean;
 }
 
 export interface PipelineDeps {
@@ -116,6 +122,9 @@ export interface Implementation {
    * invalid input or environment, the cost cap. Rejects only when something
    * that is not a `ProviderError` is thrown underneath it, which is a crash;
    * the run can then be continued with `resumeRunId`.
+   *
+   * `resumeRunId` also continues a run that ended on a failed gate or on the
+   * cost cap (SPEC.md, sections 3 and 8).
    */
   runPipeline(request: RunRequest, deps: PipelineDeps): Promise<RunResult>;
 }

@@ -1,6 +1,6 @@
 # SPEC: idea-to-video agent (PoC)
 
-Status: draft v0.3, 2026-12-09. Provider behaviour in section 11 is unverified
+Status: draft v0.4, 2026-12-09. Provider behaviour in section 11 is unverified
 until a live spike is run (no API key yet). Everything else is the contract the
 implementation is tested against.
 
@@ -9,6 +9,11 @@ gaps and ambiguities in v0.1; each change is marked "(v0.2)".
 
 v0.3 follows the first implementation: section 12 now describes where retries
 live as built, and section 9 lists the media ledger. Changes are marked "(v0.3)".
+
+v0.4 follows a line-by-line read of that implementation by a person. It found
+a promise with no test behind it (the resume command printed after a failure
+did nothing), a cache rule that made a failed run impossible to repeat, and
+places where money could be spent twice. Changes are marked "(v0.4)".
 
 ## 1. Purpose
 
@@ -34,7 +39,8 @@ requirements, it stops with a report; it never delivers a weaker video instead.
 ## 3. Command line
 
 ```bash
-npm run generate -- "<idea>" [--resume <runId>] [--max-cost <usd>] [--quality draft|final]
+npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh]
+npm run generate -- --resume <runId> [--max-cost <usd>]
 ```
 
 On success the command prints the path to `final.mp4`, its duration and the
@@ -59,7 +65,20 @@ Input rules:
 - More than one quoted span: exit 2 with a message asking for exactly one.
 - The line has 1 to 45 words.
 
-`--resume <runId>` takes no idea: the run already has one. The environment
+`--fresh` starts a run that takes nothing from the artifact cache (section 9).
+It cannot be combined with `--resume`: exit 2 (v0.4).
+
+`--resume <runId>` takes no idea: the run already has one. What it does
+depends on how the run ended (v0.4):
+
+| The run ended with | `--resume` |
+|--------------------|------------|
+| a crash | continues from the last checkpoint |
+| exit 1, a failed gate | keeps the finished stages and gives the failed stage new attempts (section 8) |
+| exit 3, the cost cap | continues under the cap given with `--max-cost`; with the old cap it stops again before any call |
+| exit 0 or exit 2 | changes nothing: the same result is reported and no provider is called |
+
+The environment
 variables `IDEA_TO_VIDEO_RUNS_DIR` and `IDEA_TO_VIDEO_CACHE_DIR` override
 where runs and the cache are stored (defaults `runs` and `.cache/artifacts`).
 The command line is the only code that reads the environment (v0.2).
@@ -233,6 +252,24 @@ is well synchronized. A production version would add a sync metric.
   (v0.2). This also proves there is no stray speech elsewhere.
 - The recognized speech lies inside the dialogue shot's interval, within 0.1 s.
 
+### 7.6 A judge that gives no verdict (v0.4)
+
+A judge call can fail with a `ProviderError`, or return an answer that does
+not match its schema. Neither says anything about the artifact that was being
+judged, so neither is a reason to make that artifact again: a new clip costs
+far more than a new question.
+
+- The same artifact is put to the judge again, at most 3 asks for one verdict
+  (`ATTEMPTS.judgeAsks`). Transport retries inside a call are not asks.
+- An answer that does not match its schema is never stored in the artifact
+  cache, so a later ask is a new call and not a replay of the bad answer.
+- Hard judges (keyframes, lip activity): with no verdict after the last ask
+  the gate fails, no replacement is generated, and the run ends with exit 1.
+  The artifact is still in the cache, so `--resume`, or the same idea run
+  again, pays only for the judge.
+- Soft judge (pronunciation): no verdict is recorded as a warning and the take
+  is kept.
+
 ## 8. Failure policy
 
 | Stage | Attempts | What changes between attempts | Fallback | When exhausted |
@@ -255,6 +292,25 @@ is well synchronized. A production version would add a sync metric.
 - Providers signal failure with a `ProviderError`. Anything else thrown under
   the pipeline is a crash: it is not counted as an attempt, the run stops, and
   `--resume` continues it (v0.2).
+- **Resuming after a failure (v0.4).** `--resume` runs the stage at which the
+  run stopped again; the stages before it are not repeated. Whatever that
+  stage has already paid for comes back from the artifact cache, so nothing is
+  paid twice. After a failed gate the stage is allowed one more full set of
+  attempts on top of those it has used, so it makes new generations instead of
+  replaying the old ones, and the files and gate results of the earlier
+  attempts stay. After the cost cap the stage continues under the new cap.
+  The amount spent carries over in both cases.
+- **A paid request is sent once (v0.4).** Once a provider has accepted a
+  request (a video job exists, a generation has returned a link to its
+  result), a failure while waiting for the result or downloading it is retried
+  against that same job or link, never by sending the request again. If the
+  result still cannot be fetched the attempt fails with a `ProviderError` of
+  kind `timeout`, which is not retried as a transport error. Known limit: such
+  an attempt is recorded as costing nothing although the provider may have
+  charged for the job.
+- **Tools have a time limit (v0.4).** An ffmpeg or ffprobe process that has
+  not finished in 120 s (`LIMITS.toolTimeoutSec`) is killed. That is a crash,
+  not a failed gate.
 
 ## 9. State, storage, resume
 
@@ -278,6 +334,14 @@ runs/<runId>/
 - Every paid call goes through an artifact cache keyed by the hash of stage
   name, stage version, model, parameters, attempt number and input hashes. A
   replayed or resumed node hits the cache instead of paying again.
+- Without `--fresh`, an identical idea replays the earlier run call for call,
+  a failed take included, which is right for a rerun and wrong for a second
+  try. With `--fresh` the run reads from the cache only what it has written
+  itself: every call is made and paid once more, while a crash and a resume
+  inside the run still cost nothing extra. What it writes replaces the older
+  entries, so the next identical run replays the fresh one. It is how to get
+  an independent second result for the same idea, and what the live
+  evaluation uses (v0.4).
 - `artifacts.jsonl` is the media ledger: one line per media file, appended
   the moment the file is written, so that the manifest also lists the files of
   a stage that failed afterwards (v0.3).
@@ -394,6 +458,9 @@ them one by one. AC-16 is the static part of the same command.
 | AC-16 | Typecheck, lint and the architecture rules of section 12 pass | quality |
 | AC-17 | Pronunciation check: `yes` triggers exactly one new take, `unsure` only warns, and neither can fail the run (v0.2) | R8 |
 | AC-18 | Keyframe gate: an image of the wrong size, or one the judge rejects, is regenerated, at most 3 attempts per shot, then exit 1; no video is made before both keyframes pass (v0.2) | R7 |
+| AC-19 | `--resume` after a failed gate keeps the finished stages and gives the failed stage new attempts; after the cost cap it continues under a higher cap; nothing is paid twice; on a run that passed it changes nothing (v0.4) | R3, cost |
+| AC-20 | `--fresh` pays for every call again although an identical run is cached; the next identical run replays the fresh one; a crash inside a fresh run costs nothing extra (v0.4) | cost |
+| AC-21 | A judge that fails or answers outside its schema is asked again about the same artifact; with no verdict a hard gate fails without a replacement being generated, and the pronunciation check only warns (v0.4) | R7, cost |
 
 Live criteria need the key and spend money. They run on request, under the
 cost cap.
@@ -413,6 +480,13 @@ compared.
 v0.1 had no criterion for sections 7.2 and 7.3. A gate with no test can be
 left out by an implementing agent without anything turning red, so AC-17 and
 AC-18 were added.
+
+The same happened again with `--resume`: v0.3 printed the resume command in
+every failure report and had a criterion only for resuming after a crash, so
+the first implementation printed the command and did nothing when it was run.
+AC-19 closes that. Two rules of section 8 added in v0.4 cannot be exercised
+with the fake providers (a paid request is sent once; tools have a time
+limit); they are covered by unit tests and by the reviewer.
 
 ## 14. Non-goals
 
