@@ -60,6 +60,8 @@ interface Options {
   maxSessions: number;
   stallLimit: number;
   review: boolean;
+  /** Skip the implementation loop and go straight to the reviewer. */
+  reviewOnly: boolean;
   dryRun: boolean;
   allowUnsandboxed: boolean;
 }
@@ -110,6 +112,7 @@ function parseOptions(argv: string[]): Options {
     maxSessions: Number(value("--max-sessions", "12")),
     stallLimit: Number(value("--stall-limit", "3")),
     review: !argv.includes("--no-review"),
+    reviewOnly: argv.includes("--review-only"),
     dryRun: argv.includes("--dry-run"),
     allowUnsandboxed: argv.includes("--allow-unsandboxed"),
   };
@@ -373,10 +376,9 @@ async function agentSession(
   return { row, after, outcome };
 }
 
-async function reviewSession(
-  report: VerifyReport,
-  options: Options,
-): Promise<"approve" | "changes"> {
+type Verdict = "approve" | "changes" | "unavailable";
+
+async function reviewSession(report: VerifyReport, options: Options): Promise<Verdict> {
   const session = await nextSessionNumber();
   const startedAt = new Date().toISOString();
   const started = Date.now();
@@ -428,8 +430,9 @@ async function reviewSession(
   await record(row, report);
   await commitLog(`harness: session ${session}, review: ${row.result}`);
   say(`review: ${row.result}`);
-  // No verdict means the reviewer did not do its job; that is not an approval.
-  return verdict === "approve" ? "approve" : "changes";
+  // No verdict means the reviewer did not run or did not finish. That is not
+  // an approval, and there is nothing for a fix session to answer either.
+  return verdict ?? "unavailable";
 }
 
 async function writeReport(outcome: string, report: VerifyReport): Promise<void> {
@@ -510,7 +513,7 @@ async function main(): Promise<number> {
   await mkdir(SESSIONS_DIR, { recursive: true });
   let stalled = 0;
   let sessions = 0;
-  while (report.passing < report.total || !report.ok) {
+  while (!options.reviewOnly && (report.passing < report.total || !report.ok)) {
     if (sessions >= options.maxSessions) {
       await writeReport("stopped at the session cap", report);
       return 3;
@@ -530,10 +533,17 @@ async function main(): Promise<number> {
     }
   }
 
-  let outcomeText = "every criterion met";
+  if (!report.ok) {
+    throw new Stop(2, "The gate does not pass, so there is nothing to review yet.");
+  }
+  let outcomeText = "every criterion met; not reviewed";
   if (options.review) {
     const verdict = await reviewSession(report, options);
-    if (verdict === "changes") {
+    if (verdict === "unavailable") {
+      outcomeText =
+        "every criterion met; the reviewer could not run (see the last review transcript), " +
+        "run again with --review-only once it can";
+    } else if (verdict === "changes") {
       const { after } = await agentSession("fix", report, options);
       report = after;
       outcomeText = report.ok

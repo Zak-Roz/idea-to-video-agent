@@ -96,6 +96,18 @@ started with the flags in `harness/session.ts`:
 - With auto-memory disabled the session reported no project memory in context;
   without it, it listed the owner's notes.
 - The turn cap ended a session with `error_max_turns`.
+- A real session started through `harness/session.ts` edited a file, committed
+  it and ran the fakes' tests inside the sandbox; its writes to `harness/` and
+  to the contract tag's ref failed with "operation not permitted".
+- The runner's loop was exercised in a scratch clone with a stand-in agent: a
+  stall, work left uncommitted, an edit of `SPEC.md`, an edit of a test, a moved
+  tag, rewritten history, a tampered log, a session outside the sandbox and a
+  crash each ended the way the diagram says.
+
+Not checked: the reviewer step end to end. The Codex login on this machine had
+expired, so `codex exec` stopped at sign-in. The runner treats a review with
+no verdict as "could not run", starts no fix session on it, and says so in the
+report; `npm run agent:build -- --review-only` runs the review later.
 
 ## Known limits
 
