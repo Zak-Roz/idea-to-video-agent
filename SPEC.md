@@ -1,8 +1,11 @@
 # SPEC: idea-to-video agent (PoC)
 
-Status: draft v0.1, 2026-12-08. Provider behaviour in section 11 is unverified
+Status: draft v0.2, 2026-12-09. Provider behaviour in section 11 is unverified
 until a live spike is run (no API key yet). Everything else is the contract the
 implementation is tested against.
+
+v0.2 turned the acceptance criteria into executable tests. Doing that exposed
+gaps and ambiguities in v0.1; each change is marked "(v0.2)".
 
 ## 1. Purpose
 
@@ -44,13 +47,19 @@ the exact command to resume.
 
 Input rules:
 
-- The idea is non-empty English text of at most 600 characters.
+- The idea is non-empty English text of at most 600 characters. An idea with
+  letters outside the Latin script is rejected as not English (v0.2).
 - A quoted span marks the line. Accepted quotes: `"…"`, `“…”`, `«…»`. Single
   quotes are not delimiters because they collide with apostrophes.
 - Zero quoted spans: the script step writes the line (section 6).
 - One quoted span: that text is the line.
 - More than one quoted span: exit 2 with a message asking for exactly one.
 - The line has 1 to 45 words.
+
+`--resume <runId>` takes no idea: the run already has one. The environment
+variables `IDEA_TO_VIDEO_RUNS_DIR` and `IDEA_TO_VIDEO_CACHE_DIR` override
+where runs and the cache are stored (defaults `runs` and `.cache/artifacts`).
+The command line is the only code that reads the environment (v0.2).
 
 ## 4. Pipeline
 
@@ -109,6 +118,20 @@ type Manifest  = { runId: string; status: "passed" | "failed" | "invalid_input" 
                    failure?: { stage: string; gate: string; message: string; resumeCommand: string } };
 ```
 
+The executable form of these types, and of the events and the QC report, is
+`src/contracts/artifacts.ts`; where the two differ, the code is right. Details
+fixed in v0.2:
+
+- Paths in artifacts are relative to the run directory.
+- A `GateResult` is written once per evaluation of a gate (per attempt, and per
+  shot where the gate judges one shot, in which case it carries `shotId`). Gate
+  names are a fixed list, `GATE_NAMES`.
+- `Manifest.artifacts` lists every media file of the run, `final.mp4` included.
+- `Manifest.failure.gate` is null when no gate is involved (the cost cap), and
+  `resumeCommand` is null when resuming cannot help (invalid input).
+- `Timeline.audio` has one entry: the padded take, starting where the dialogue
+  shot starts.
+
 ## 6. The line
 
 The line is the one thing no model may change.
@@ -133,7 +156,8 @@ Pronunciation lint (deterministic, runs on the line text):
 
 For a generated line any finding sends the script back for regeneration with
 the findings attached. For a quoted line the text is never changed; findings
-are recorded as warnings and passed to the pronunciation judge.
+are recorded as warnings (gate `script.lint`, verdict `warn`) and passed to
+the pronunciation judge.
 
 ## 7. Gates
 
@@ -144,15 +168,18 @@ but never fail the run on their own.
 
 - **Verbatim.** The take is transcribed by two independent recognizers, with no
   prompt, hint or key terms. Reference and transcript go through the same
-  normalizer: NFKC, lower case, unified apostrophes, punctuation removed,
-  hyphens to spaces, integers to words, whitespace collapsed. The take passes
-  when both token sequences equal the reference exactly. When the two
-  recognizers disagree, a third is consulted and two exact matches out of three
-  pass. Contractions are not expanded: `don't` and `do not` are different.
+  normalizer: NFKC, lower case, apostrophes unified to `'`, hyphens and dashes
+  to spaces, other punctuation removed, integers to words, whitespace
+  collapsed. The take passes when both token sequences equal the reference
+  exactly. When exactly one of the two matches, a third recognizer is consulted
+  and two exact matches out of three pass; when neither matches, the third is
+  not called, because two of three can no longer be reached (v0.2).
+  Contractions are not expanded: `don't` and `do not` are different.
 - **Truncation.** The last word ends at least 0.15 s before the end of the raw
   take.
 - **Length.** The padded take (0.3 s lead-in, raw take, 0.5 s tail) is at most
-  26 s. A longer take means the line cannot fit in 30 s: exit 2.
+  26 s. A longer take means the line cannot fit in 30 s: exit 2, with no new
+  take, since the same words would be just as long (v0.2).
 
 ### 7.2 Pronunciation (soft)
 
@@ -167,7 +194,8 @@ human review.
 
 ### 7.3 Keyframes (hard)
 
-- Deterministic: image is 9:16 within 1% and at least 720 x 1280.
+- Deterministic: image is 9:16 within 1% and at least 720 x 1280. This runs
+  first; an image that fails it is not sent to the judge (v0.2).
 - Vision judge, binary questions, a different model family from the one that
   generated the image: exactly one person is the clear subject; no rendered
   text, captions, watermark or interface; matches the character and setting;
@@ -196,8 +224,10 @@ is well synchronized. A production version would add a sync metric.
   audio stream; audio and video durations differ by at most 0.1 s.
 - Duration is between 8.0 and 30.0 s.
 - Integrated loudness is -14 LUFS within 1.5; true peak at most -1 dBTP.
-- Both recognizers transcribe the final audio track; the normalized transcript
-  equals the line exactly. This also proves there is no stray speech elsewhere.
+- The final audio track passes the verbatim rule of 7.1, with the same
+  recognizers and the same two-of-three tie-break. v0.1 asked for both
+  recognizers here, which would fail a run that 7.1 had already accepted
+  (v0.2). This also proves there is no stray speech elsewhere.
 - The recognized speech lies inside the dialogue shot's interval, within 0.1 s.
 
 ## 8. Failure policy
@@ -219,6 +249,9 @@ is well synchronized. A production version would add a sync metric.
   voice-over for the line (R7).
 - OpenRouter does not fall back between providers for video; the pipeline does
   it explicitly as in the table.
+- Providers signal failure with a `ProviderError`. Anything else thrown under
+  the pipeline is a crash: it is not counted as an attempt, the run stops, and
+  `--resume` continues it (v0.2).
 
 ## 9. State, storage, resume
 
@@ -255,7 +288,9 @@ command.
   usage when available and otherwise estimated from catalog prices.
 - Before each paid call the pipeline checks that the amount spent plus the
   estimate for the call stays within `--max-cost` (default 3.00 USD). If not,
-  it stops with exit 3 and a manifest of status `budget_exceeded`.
+  it stops with exit 3 and a manifest of status `budget_exceeded`. Calls in
+  flight count as spent at their estimate; a call that fails costs nothing
+  (v0.2).
 - `--quality draft` (default) uses the lowest resolution each video model
   offers; `final` uses 720p or better. Final output is 720 x 1280 either way.
 
@@ -311,12 +346,21 @@ on remembered API shapes.
 - ffmpeg and ffprobe are run with argument arrays, never through a shell
   string. User text never reaches a shell.
 - The key is read from the environment only and is never logged or written to
-  any artifact.
+  any artifact. Provider error messages can quote it, so everything persisted
+  is redacted against the list of secrets the command line passes in (v0.2).
+- The contract is code: `src/contracts/` holds the artifact schemas, the
+  structured-output schemas, the provider interfaces, the limits and the
+  surface `src/index.ts` must export. Layout rules, checked by the gate:
+  only `src/graph/` imports LangGraph, only `src/providers/openrouter/`
+  imports the OpenRouter SDK, nothing under `src/` imports from outside it,
+  and only `src/cli.ts` reads the environment (v0.2).
 
 ## 13. Acceptance criteria
 
 Offline criteria run with no network and no key, using the fake providers and
-tiny media synthesized by ffmpeg. They are the gate for every change.
+tiny media synthesized by ffmpeg. They are the gate for every change. Each one
+is a test file, `test/acceptance/ac-NN-*.test.ts`, and `npm run verify` reports
+them one by one. AC-16 is the static part of the same command.
 
 | ID | Criterion | Covers |
 |----|-----------|--------|
@@ -324,10 +368,10 @@ tiny media synthesized by ffmpeg. They are the gate for every change.
 | AC-02 | In quoted mode the text received by the TTS provider is byte-identical to the quoted span, and no model output schema can carry line text | R5 |
 | AC-03 | In generated mode the line is frozen after the script gate and a lint finding causes regeneration, at most 3 attempts | R5, R6, R8 |
 | AC-04 | The normalizer and comparison pass a table of cases: punctuation, case, apostrophes, numbers; insertions, deletions, substitutions and contraction changes are detected | R5 |
-| AC-05 | Verbatim gate: two exact matches pass; a disagreement consults the third recognizer; two of three pass; otherwise a new take; three failed takes end the run with exit 1 and a report | R5 |
+| AC-05 | Verbatim gate: two exact matches pass; when exactly one of the two matches, the third recognizer is consulted and two of three pass; otherwise a new take; three failed takes end the run with exit 1 and a report | R5 |
 | AC-06 | A take whose last word ends too close to the end fails the truncation gate | R5 |
 | AC-07 | The establishing duration is planned so the total is within 8 to 30 s, and a take that cannot fit ends with exit 2 | R2 |
-| AC-08 | Dialogue clip: failure on the primary model leads to a retry, then the fallback, then exit 1. `final.mp4` exists only when the lip-activity gate passed | R7 |
+| AC-08 | Shot clips: a refused request or a defective clip (black, frozen, wrong aspect, too short) on the primary model leads to a retry, then the fallback, then exit 1, for both shots; transport errors do not use up attempts. `final.mp4` exists only when the lip-activity gate passed | R7 |
 | AC-09 | Assembly from fake clips yields an mp4 that passes every deterministic check in 7.5, with the speech starting at the dialogue shot's offset | R2, R4 |
 | AC-10 | Final QC fails on each of: wrong duration, missing audio, wrong aspect ratio, transcript mismatch | R2, R5 |
 | AC-11 | A run interrupted after the speech stage and resumed does not call the providers again for finished stages | R3 |
@@ -335,7 +379,9 @@ tiny media synthesized by ffmpeg. They are the gate for every change.
 | AC-13 | Exceeding the cost cap stops the run before the call with exit 3 and status `budget_exceeded` | cost |
 | AC-14 | `manifest.json` and `events.jsonl` are schema-valid, list every gate, attempt and cost, and contain no secret | reporting |
 | AC-15 | Preflight exits 2 for a missing key, a missing ffmpeg and an unknown model slug | R3 |
-| AC-16 | Typecheck and lint pass | quality |
+| AC-16 | Typecheck, lint and the architecture rules of section 12 pass | quality |
+| AC-17 | Pronunciation check: `yes` triggers exactly one new take, `unsure` only warns, and neither can fail the run (v0.2) | R8 |
+| AC-18 | Keyframe gate: an image of the wrong size, or one the judge rejects, is regenerated, at most 3 attempts per shot, then exit 1; no video is made before both keyframes pass (v0.2) | R7 |
 
 Live criteria need the key and spend money. They run on request, under the
 cost cap.
@@ -351,6 +397,10 @@ cost cap.
 writes pass rate, attempts per stage, cost and duration to
 `evals/results/<timestamp>.json`, so two versions of the pipeline can be
 compared.
+
+v0.1 had no criterion for sections 7.2 and 7.3. A gate with no test can be
+left out by an implementing agent without anything turning red, so AC-17 and
+AC-18 were added.
 
 ## 14. Non-goals
 
