@@ -1,0 +1,384 @@
+/**
+ * Self-test of the fake providers. The acceptance tests are only as good as
+ * the fakes under them, so the fakes are tested on their own, and this file
+ * must pass before any implementation exists.
+ */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  DialogueKeyframeJudgeSchema,
+  EstablishingKeyframeJudgeSchema,
+  LIMITS,
+  LipJudgeSchema,
+  PronunciationJudgeSchema,
+  ProviderError,
+  ScriptOutputGeneratedSchema,
+  ScriptOutputQuotedSchema,
+} from "../../src/contracts/index.js";
+import { buildFinalLike } from "../support/final-like.js";
+import { detectBlack, detectFreeze, measureLoudness, probe } from "../support/media.js";
+import { TEST_MODELS } from "../support/models.js";
+import { createFakeWorld, DEFAULT_GENERATED_LINE, FAKE_PRICES, type Scenario } from "./world.js";
+
+const LINE = "Meet me at the old lighthouse before midnight";
+const [RECOGNIZER_A, RECOGNIZER_B] = TEST_MODELS.recognizers;
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "itv-fakes-"));
+});
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+function world(scenario: Scenario = {}) {
+  return createFakeWorld({ models: TEST_MODELS, scenario });
+}
+
+async function takeFile(w: ReturnType<typeof world>, name: string, text = LINE): Promise<string> {
+  const response = await w.gateway.tts.synthesize({
+    model: TEST_MODELS.speech,
+    voice: TEST_MODELS.voices[0],
+    text,
+    attempt: 1,
+  });
+  expect(response.format).toBe("wav");
+  const path = join(dir, name);
+  await writeFile(path, response.audio);
+  return path;
+}
+
+describe("fake speech and recognizers", () => {
+  it("a recognizer hears the words of a take and when they were spoken", async () => {
+    const w = world();
+    const path = await takeFile(w, "roundtrip.wav");
+
+    const a = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
+    expect(a.text).toBe(LINE);
+    expect(a.words.map((word) => word.text)).toEqual(LINE.split(" "));
+    expect(a.words[0]?.startSec).toBeCloseTo(0.05, 1);
+    expect(a.words.at(-1)?.endSec).toBeCloseTo(0.05 + 8 * 0.32, 1);
+
+    // The second recognizer formats its text differently, as real ones do.
+    const b = await w.gateway.stt.transcribe({ model: RECOGNIZER_B, audioPath: path });
+    expect(b.text).toBe("meet me at the old lighthouse before midnight.");
+
+    const info = await probe(path);
+    expect(info.durationSec).toBeCloseTo(0.05 + 8 * 0.32 + 0.3, 1);
+  });
+
+  it("a take cut short leaves no silence after its last word", async () => {
+    const w = world({ takes: { calls: [{ tailSilenceSec: 0.02 }] } });
+    const path = await takeFile(w, "cut.wav");
+    const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
+    const info = await probe(path);
+    const margin = info.durationSec - (heard.words.at(-1)?.endSec ?? 0);
+    expect(margin).toBeLessThan(LIMITS.truncationMarginSec);
+  });
+
+  it("a normal take leaves enough silence after its last word", async () => {
+    const w = world();
+    const path = await takeFile(w, "normal.wav");
+    const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
+    const info = await probe(path);
+    const margin = info.durationSec - (heard.words.at(-1)?.endSec ?? 0);
+    expect(margin).toBeGreaterThan(LIMITS.truncationMarginSec + 0.05);
+  });
+
+  it("a mishear rule changes one recognizer, for one take, a set number of times", async () => {
+    const wrong = "meet me at the cold lighthouse before midnight";
+    const w = world({ mishear: [{ model: RECOGNIZER_A, take: 1, text: wrong, times: 1 }] });
+    const path = await takeFile(w, "mishear.wav");
+
+    const first = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
+    const other = await w.gateway.stt.transcribe({ model: RECOGNIZER_B, audioPath: path });
+    const second = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
+    expect(first.text).toBe(wrong);
+    expect(other.text).toBe("meet me at the old lighthouse before midnight.");
+    expect(second.text).toBe(LINE);
+  });
+
+  it("different takes are told apart", async () => {
+    const w = world();
+    const first = await takeFile(w, "take1.wav", "first words here");
+    const second = await takeFile(w, "take2.wav", "second words over there");
+    const a = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: first });
+    const b = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: second });
+    expect(a.text).toBe("first words here");
+    expect(b.text).toBe("second words over there");
+    expect(w.select({ capability: "stt" }).map((call) => call.stt?.takesHeard)).toEqual([[1], [2]]);
+  });
+
+  it("speech is still heard, at the right time, inside a finished video file", async () => {
+    const w = world();
+    const built = await buildFinalLike({
+      dir,
+      name: "final-like",
+      take: w.speak(LINE),
+      establishingSec: 5,
+    });
+
+    const info = await probe(built.path);
+    expect(info.video).toMatchObject({
+      codec: "h264",
+      pixelFormat: "yuv420p",
+      width: 720,
+      height: 1280,
+    });
+    expect(info.video?.fps).toBeCloseTo(30, 3);
+    expect(info.audio?.codec).toBe("aac");
+    expect(Math.abs((info.video?.durationSec ?? 0) - (info.audio?.durationSec ?? 0))).toBeLessThan(
+      LIMITS.maxAvDiffSec,
+    );
+
+    const loudness = await measureLoudness(built.path);
+    expect(Math.abs(loudness.integratedLufs - LIMITS.targetLufs)).toBeLessThan(
+      LIMITS.lufsTolerance,
+    );
+    expect(loudness.truePeakDbtp).toBeLessThanOrEqual(LIMITS.maxTruePeakDbtp);
+
+    const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: built.path });
+    expect(heard.text).toBe(LINE);
+    const expectedStart = built.dialogue.startSec + LIMITS.leadInSec + 0.05;
+    expect(Math.abs((heard.words[0]?.startSec ?? 0) - expectedStart)).toBeLessThan(0.08);
+    expect(heard.words.at(-1)?.endSec ?? 0).toBeLessThan(built.dialogue.endSec);
+  });
+
+  it("a file with no sound has no words", async () => {
+    const w = world();
+    const built = await buildFinalLike({
+      dir,
+      name: "silent",
+      take: w.speak(LINE),
+      establishingSec: 3,
+      noAudio: true,
+    });
+    const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: built.path });
+    expect(heard.text).toBe("");
+    expect(heard.words).toEqual([]);
+  });
+});
+
+describe("fake image model", () => {
+  it("returns a 9:16 image by default and the planned size otherwise", async () => {
+    const w = world({ images: { calls: [undefined, { width: 1024, height: 1024 }] } });
+    const request = {
+      model: TEST_MODELS.keyframes,
+      prompt: "portrait",
+      aspectRatio: "9:16",
+      attempt: 1,
+    } as const;
+
+    const good = await w.gateway.image.generate(request);
+    const goodPath = join(dir, "good.png");
+    await writeFile(goodPath, good.image);
+    expect((await probe(goodPath)).video).toMatchObject({ width: 720, height: 1280 });
+    // No cost is reported for images: the pipeline has to use its estimate.
+    expect(good.costUsd).toBeNull();
+
+    const square = await w.gateway.image.generate(request);
+    const squarePath = join(dir, "square.png");
+    await writeFile(squarePath, square.image);
+    expect((await probe(squarePath)).video).toMatchObject({ width: 1024, height: 1024 });
+  });
+});
+
+describe("fake video models", () => {
+  const model = TEST_MODELS.dialogueClip.primary;
+  const silentModel = TEST_MODELS.establishingClip.primary;
+
+  async function keyframe(): Promise<string> {
+    const w = world();
+    const image = await w.gateway.image.generate({
+      model: TEST_MODELS.keyframes,
+      prompt: "portrait",
+      aspectRatio: "9:16",
+      attempt: 1,
+    });
+    const path = join(dir, "keyframe.png");
+    await writeFile(path, image.image);
+    return path;
+  }
+
+  async function clip(scenario: Scenario, name: string, kind: "audio_driven" | "image_to_video") {
+    const w = world(scenario);
+    const imagePath = await keyframe();
+    const base = { imagePath, aspectRatio: "9:16", resolution: "480p", attempt: 1 } as const;
+    let expectedSec = 4;
+    let response: Awaited<ReturnType<typeof w.gateway.video.generate>>;
+    if (kind === "audio_driven") {
+      const audioPath = await takeFile(w, `${name}.wav`);
+      expectedSec = (await probe(audioPath)).durationSec;
+      response = await w.gateway.video.generate({
+        ...base,
+        kind,
+        model,
+        audioPath,
+        durationSec: expectedSec,
+      });
+    } else {
+      response = await w.gateway.video.generate({
+        ...base,
+        kind,
+        model: silentModel,
+        prompt: "waves",
+        durationSec: expectedSec,
+      });
+    }
+    const path = join(dir, `${name}.mp4`);
+    await writeFile(path, response.video);
+    return { w, path, expectedSec, response };
+  }
+
+  it("a silent clip is 9:16, moving, not black, and as long as requested", async () => {
+    const { path, expectedSec, response } = await clip({}, "silent-clip", "image_to_video");
+    const info = await probe(path);
+    expect(info.video).toMatchObject({ codec: "h264", width: 360, height: 640 });
+    expect(info.audioStreams).toBe(0);
+    expect(info.durationSec).toBeCloseTo(expectedSec, 1);
+    expect(await detectBlack(path, LIMITS.maxBlackSec)).toEqual([]);
+    expect(await detectFreeze(path, 1)).toEqual([]);
+    expect(response.costUsd).toBeCloseTo(FAKE_PRICES.imageToVideoPerSec * expectedSec, 6);
+    expect(response.remoteUrl).toMatch(/^https:\/\/fake\.invalid\//);
+  });
+
+  it("an audio-driven clip carries the audio it was given and matches its length", async () => {
+    const { w, path, expectedSec } = await clip({}, "talking", "audio_driven");
+    const info = await probe(path);
+    expect(info.audioStreams).toBe(1);
+    expect(info.durationSec).toBeCloseTo(expectedSec, 1);
+    const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
+    expect(heard.text).toBe(LINE);
+  });
+
+  it("planned defects are real defects", async () => {
+    const black = await clip(
+      { clips: { [model]: { rest: { look: "black" } } } },
+      "black",
+      "audio_driven",
+    );
+    expect((await detectBlack(black.path, LIMITS.maxBlackSec)).length).toBeGreaterThan(0);
+
+    const frozen = await clip(
+      { clips: { [model]: { rest: { look: "frozen" } } } },
+      "frozen",
+      "audio_driven",
+    );
+    expect(await detectBlack(frozen.path, LIMITS.maxBlackSec)).toEqual([]);
+    const freezes = await detectFreeze(frozen.path, 1);
+    expect(freezes.length).toBeGreaterThan(0);
+
+    const wide = await clip(
+      { clips: { [model]: { rest: { landscape: true } } } },
+      "wide",
+      "audio_driven",
+    );
+    expect((await probe(wide.path)).video).toMatchObject({ width: 640, height: 360 });
+
+    const short = await clip(
+      { clips: { [model]: { rest: { durationDeltaSec: -1.5 } } } },
+      "short",
+      "audio_driven",
+    );
+    expect((await probe(short.path)).durationSec).toBeCloseTo(short.expectedSec - 1.5, 1);
+  });
+});
+
+describe("faults, costs and model output", () => {
+  it("a planned provider error is a ProviderError and costs nothing", async () => {
+    const w = world({ takes: { calls: [{ error: { kind: "transport", retryAfterSec: 2 } }] } });
+    const request = {
+      model: TEST_MODELS.speech,
+      voice: TEST_MODELS.voices[0],
+      text: LINE,
+      attempt: 1,
+    };
+    const error = await w.gateway.tts.synthesize(request).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({ kind: "transport", retryAfterSec: 2 });
+    expect(w.calls[0]).toMatchObject({ outcome: "error", costUsd: 0 });
+
+    // The next call is not planned to fail.
+    await w.gateway.tts.synthesize(request);
+    expect(w.calls[1]).toMatchObject({ outcome: "ok", costUsd: FAKE_PRICES.tts });
+    expect(w.totalCostUsd()).toBeCloseTo(FAKE_PRICES.tts, 6);
+  });
+
+  it("a planned crash is a plain Error", async () => {
+    const w = world({ images: { calls: [{ crash: "simulated crash" }] } });
+    const error = await w.gateway.image
+      .generate({ model: TEST_MODELS.keyframes, prompt: "x", aspectRatio: "9:16", attempt: 1 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ProviderError);
+    expect(w.calls[0]?.outcome).toBe("crash");
+  });
+
+  it("default model output is valid for every task", async () => {
+    const w = world();
+    const ask = (
+      task: Parameters<typeof w.gateway.llm.generateObject>[0]["task"],
+      schema: Parameters<typeof w.gateway.llm.generateObject>[0]["schema"],
+    ) => w.gateway.llm.generateObject({ task, model: TEST_MODELS.judge, prompt: "p", schema });
+
+    const quoted = await ask("script", ScriptOutputQuotedSchema);
+    expect(ScriptOutputQuotedSchema.safeParse(quoted.object).success).toBe(true);
+    expect(quoted.object).not.toHaveProperty("line");
+
+    const generated = await ask("script", ScriptOutputGeneratedSchema);
+    expect(ScriptOutputGeneratedSchema.parse(generated.object).line).toBe(DEFAULT_GENERATED_LINE);
+
+    for (const [task, schema] of [
+      ["pronunciation_judge", PronunciationJudgeSchema],
+      ["establishing_keyframe_judge", EstablishingKeyframeJudgeSchema],
+      ["dialogue_keyframe_judge", DialogueKeyframeJudgeSchema],
+      ["lip_judge", LipJudgeSchema],
+    ] as const) {
+      const response = await ask(task, schema);
+      expect(schema.safeParse(response.object).success, task).toBe(true);
+    }
+    expect(w.count({ capability: "llm" })).toBe(6);
+    expect(
+      w.select({ task: "script" }).map((call) => call.llm?.schemaKeys.includes("line")),
+    ).toEqual([false, true]);
+  });
+
+  it("scenario overrides reach the planned call only", async () => {
+    const w = world({
+      lipJudge: { calls: [{ mouthShapeChanges: "no" }] },
+      generatedLines: ["Read the record", "Second try at a clean line for the test"],
+    });
+    const lip = () =>
+      w.gateway.llm.generateObject({
+        task: "lip_judge",
+        model: TEST_MODELS.judge,
+        prompt: "p",
+        schema: LipJudgeSchema,
+      });
+    expect(LipJudgeSchema.parse((await lip()).object).mouthShapeChanges).toBe("no");
+    expect(LipJudgeSchema.parse((await lip()).object).mouthShapeChanges).toBe("yes");
+
+    const script = () =>
+      w.gateway.llm.generateObject({
+        task: "script",
+        model: TEST_MODELS.script,
+        prompt: "p",
+        schema: ScriptOutputGeneratedSchema,
+      });
+    expect(ScriptOutputGeneratedSchema.parse((await script()).object).line).toBe("Read the record");
+    expect(ScriptOutputGeneratedSchema.parse((await script()).object).line).toBe(
+      "Second try at a clean line for the test",
+    );
+    expect(ScriptOutputGeneratedSchema.parse((await script()).object).line).toBe(
+      DEFAULT_GENERATED_LINE,
+    );
+  });
+
+  it("preflight reports what the scenario plans", async () => {
+    expect(await world().gateway.preflight(TEST_MODELS)).toEqual([]);
+    const problems = [{ kind: "unknown_model", detail: "nope/none" }] as const;
+    expect(await world({ preflight: problems }).gateway.preflight(TEST_MODELS)).toEqual(problems);
+  });
+});
