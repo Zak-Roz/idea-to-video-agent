@@ -18,8 +18,18 @@
  * Exit codes: 0 every criterion met; 1 stalled; 2 cannot start;
  * 3 session cap reached; 4 the agent could not run.
  */
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import {
+  appendFile,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   CONTRACT_TAG,
   changedSince,
@@ -269,11 +279,7 @@ async function promptFor(kind: "implement" | "fix", block: string): Promise<stri
  * Everything the runner checks after a session, without trusting the session.
  * Returns the reason the work must be thrown away, or null.
  */
-async function inspect(
-  headBefore: string,
-  tagBefore: string,
-  ownFiles: string,
-): Promise<string | null> {
+async function inspect(headBefore: string, tagBefore: string): Promise<string | null> {
   if ((await git("rev-parse", `refs/tags/${CONTRACT_TAG}`)) !== tagBefore) {
     await git("tag", "-f", CONTRACT_TAG, tagBefore);
     return "the contract tag was moved";
@@ -287,9 +293,7 @@ async function inspect(
   const contract = await changedSince(CONTRACT_TAG, PROTECTED_PATHS);
   if (contract.length > 0) return `protected files were changed (${contract.join(", ")})`;
   const logs = await changedSince(headBefore, RUNNER_OWNED_PATHS);
-  // The files of this very session are written by the runner while it runs.
-  const foreign = logs.filter((path) => !path.startsWith(ownFiles));
-  if (foreign.length > 0) return `runner files were changed (${foreign.join(", ")})`;
+  if (logs.length > 0) return `runner files were changed (${logs.join(", ")})`;
   return null;
 }
 
@@ -307,15 +311,20 @@ async function agentSession(
   say(
     `session ${session} (${kind}): ${before.passing}/${before.total} criteria met, starting agent`,
   );
+  // The transcript is written outside the repository while the session runs,
+  // so that nothing under harness-log changes until the runner says so.
+  const scratch = await mkdtemp(join(tmpdir(), "itv-session-"));
+  const transcriptPath = join(scratch, "transcript.jsonl");
+  const settingsPath = join(scratch, "settings.json");
   const outcome = await runAgentSession({
     command: options.agentCommand,
     prompt,
     limits: options.limits,
-    transcriptPath: resolve(SESSIONS_DIR, `${pad(session)}-${kind}.jsonl`),
-    settingsPath: resolve(SESSIONS_DIR, `${pad(session)}-settings.json`),
+    transcriptPath,
+    settingsPath,
   });
 
-  let discarded = await inspect(headBefore, tagBefore, `harness-log/sessions/${pad(session)}-`);
+  let discarded = await inspect(headBefore, tagBefore);
   if (discarded === null && outcome.result === "no_result") {
     discarded = "the agent did not start or ended without a result";
   } else if (discarded === null && !outcome.sandboxed && !options.allowUnsandboxed) {
@@ -324,12 +333,17 @@ async function agentSession(
   if (discarded !== null) {
     // Keep the transcript, drop everything else the session did.
     await git("reset", "--quiet", "--hard", headBefore);
-    await git("clean", "--quiet", "-fd", "--exclude=harness-log");
+    await git("clean", "--quiet", "-fd");
     say(`session ${session} discarded: ${discarded}`);
-  } else if ((await git("status", "--porcelain", "--", ".", ":!harness-log")) !== "") {
-    await git("add", "-A", "--", ".", ":!harness-log");
+  } else if ((await git("status", "--porcelain")) !== "") {
+    await git("add", "-A");
     await git("commit", "--quiet", "-m", `agent: work left uncommitted by session ${session}`);
   }
+
+  await mkdir(SESSIONS_DIR, { recursive: true });
+  await copyFile(transcriptPath, resolve(SESSIONS_DIR, `${pad(session)}-${kind}.jsonl`));
+  await copyFile(settingsPath, resolve(SESSIONS_DIR, `${pad(session)}-settings.json`));
+  await rm(scratch, { recursive: true, force: true });
 
   const commits = (await git("log", "--reverse", "--format=%h %s", `${headBefore}..HEAD`))
     .split("\n")
