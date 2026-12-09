@@ -1,0 +1,94 @@
+/**
+ * Stage 8, report (SPEC.md, sections 5 and 9). The manifest is a fold over
+ * `events.jsonl`, so gates, attempts and costs from every part of the run,
+ * including the part before a crash, are reported exactly once.
+ */
+
+import { modelsByRole } from "../config/models.js";
+import type { Line, Manifest, MediaRef, RunEvent } from "../contracts/index.js";
+import { ManifestSchema, STAGE_NAMES } from "../contracts/index.js";
+import type { Outcome } from "../core/errors.js";
+import type { RunContext } from "../core/run-context.js";
+
+export function resumeCommand(runId: string): string {
+  return `npm run generate -- --resume ${runId}`;
+}
+
+export function manifestFromEvents(
+  events: readonly RunEvent[],
+  args: {
+    runId: string;
+    idea: string;
+    line: Line | null;
+    models: Record<string, string>;
+    artifacts: readonly MediaRef[];
+    outcome: Outcome | null;
+    final?: { path: string; durationSec: number };
+  },
+): Manifest {
+  const stages = STAGE_NAMES.map((name) => ({
+    name,
+    attempts: events.filter((e) => e.type === "attempt" && e.stage === name).length,
+    durationMs: events.reduce(
+      (sum, e) => (e.type === "stage_end" && e.stage === name ? sum + e.durationMs : sum),
+      0,
+    ),
+    gates: events.flatMap((e) => (e.type === "gate" && e.result.stage === name ? [e.result] : [])),
+  }));
+  const entries = events.flatMap((e) => (e.type === "cost" ? [e.entry] : []));
+  const totalUsd = Math.round(entries.reduce((sum, e) => sum + e.usd, 0) * 1e6) / 1e6;
+
+  // One entry per file; a file written again (a rebuilt final.mp4) keeps its last description.
+  const byPath = new Map<string, MediaRef>();
+  for (const artifact of args.artifacts) byPath.set(artifact.path, artifact);
+
+  const manifest: Manifest = {
+    runId: args.runId,
+    status: args.outcome?.status ?? "passed",
+    idea: args.idea,
+    line: args.line,
+    models: args.models,
+    stages,
+    artifacts: [...byPath.values()],
+    cost: { totalUsd, entries },
+  };
+  if (args.outcome === null) {
+    if (args.final !== undefined) manifest.final = args.final;
+  } else {
+    manifest.failure = {
+      stage: args.outcome.stage,
+      gate: args.outcome.gate,
+      message: args.outcome.message,
+      resumeCommand: args.outcome.status === "invalid_input" ? null : resumeCommand(args.runId),
+    };
+  }
+  return ManifestSchema.parse(manifest);
+}
+
+export async function reportStage(
+  ctx: RunContext,
+  args: {
+    idea: string;
+    line: Line | null;
+    artifacts: readonly MediaRef[];
+    outcome: Outcome | null;
+    final?: { path: string; durationSec: number };
+  },
+): Promise<Manifest> {
+  const started = performance.now();
+  ctx.emit({ type: "stage_start", stage: "report" });
+  ctx.attempt("report", 1);
+  ctx.emit({
+    type: "stage_end",
+    stage: "report",
+    durationMs: Math.round(performance.now() - started),
+    ok: true,
+  });
+  const manifest = manifestFromEvents(ctx.readEvents(), {
+    runId: ctx.runId,
+    models: modelsByRole(ctx.models),
+    ...args,
+  });
+  await ctx.writeJson("manifest.json", manifest);
+  return manifest;
+}

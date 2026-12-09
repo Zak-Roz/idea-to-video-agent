@@ -30,7 +30,11 @@ function hasNonLatinLetters(text: string): boolean {
 
 export function parseIdea(idea: string): ParsedIdea {
   if (idea.trim() === "") {
-    return { ok: false, reason: "empty", message: "The idea is empty. Describe it in 1 to 3 sentences." };
+    return {
+      ok: false,
+      reason: "empty",
+      message: "The idea is empty. Describe it in 1 to 3 sentences.",
+    };
   }
   if (idea.length > LIMITS.ideaMaxChars) {
     return {
@@ -163,7 +167,10 @@ const SYMBOLS = /[%$&@#+=*/\\<>~^|€£¥§©®™°]/u;
 export function lintPronunciation(text: string): LintFinding[] {
   const findings: LintFinding[] = [];
   for (const raw of text.split(/\s+/)) {
-    const token = raw.replace(/^[^\p{L}\p{N}%$&@#+=*/\\<>~^|€£¥§©®™°]+|[^\p{L}\p{N}%$&@#+=*/\\<>~^|€£¥§©®™°]+$/gu, "");
+    const token = raw.replace(
+      /^[^\p{L}\p{N}%$&@#+=*/\\<>~^|€£¥§©®™°]+|[^\p{L}\p{N}%$&@#+=*/\\<>~^|€£¥§©®™°]+$/gu,
+      "",
+    );
     if (token === "") continue;
     if (/\p{N}/u.test(token)) findings.push({ kind: "digit", token });
     if (SYMBOLS.test(token)) findings.push({ kind: "symbol", token });
@@ -171,7 +178,10 @@ export function lintPronunciation(text: string): LintFinding[] {
     if (/^\p{Lu}{2,}$/u.test(letters) || /^(?:\p{Lu}\.){2,}$/u.test(letters)) {
       findings.push({ kind: "abbreviation", token });
     }
-    const word = token.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}']/gu, "");
+    const word = token
+      .toLowerCase()
+      .replace(/[’‘]/g, "'")
+      .replace(/[^\p{L}']/gu, "");
     if (HETERONYMS.has(word)) findings.push({ kind: "heteronym", token });
   }
   return findings;
@@ -265,7 +275,10 @@ export function normalizeTranscript(text: string): string[] {
   // Thousands separators: "1,000" is one number.
   s = s.replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
   s = s.replace(/[\p{Pd}−]/gu, " ");
-  s = s.replace(/(\d+)(?:st|nd|rd|th)\b/g, (_m, digits: string) => ` ${ordinalWords(digits).join(" ")} `);
+  s = s.replace(
+    /(\d+)(?:st|nd|rd|th)\b/g,
+    (_m, digits: string) => ` ${ordinalWords(digits).join(" ")} `,
+  );
   s = s.replace(
     /(\d+)\.(\d+)/g,
     (_m, whole: string, fraction: string) =>
