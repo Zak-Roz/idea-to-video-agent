@@ -1,23 +1,37 @@
-## Provider SDK errors are misclassified
+## Cache replacement can lose a paid response
 
 **BLOCKING**  
-File: [src/providers/openrouter/gateway.ts](<repo>/src/providers/openrouter/gateway.ts:105)  
-Violates: `src/contracts/providers.ts` (`ProviderError` kinds); SPEC.md §8.
+File: [src/core/cache.ts](<repo>/src/core/cache.ts:47)  
+Violates: `SPEC.md` sections 8 and 9 (“a paid request is sent once”; a crash/resume must not pay again).
 
-All `HTTPClientError`s are mapped to `transport`. The SDK uses this base class for invalid client requests as well as connection/time-out failures, so rejected requests may be retried three times and treated as transient. Classify invalid-request errors as `rejected`; only connection/time-out failures should be `transport`. Raw download network errors should also become `ProviderError("transport")`.
+`put()` deletes the existing cache entry before renaming the staged replacement. A crash between `rm(entryDir)` and `rename(staging, entryDir)` loses the newly paid response. This is especially reachable for `--fresh`, which deliberately replaces an existing entry; resuming then misses the cache and repeats the paid call.
 
-## Failed-stage media is omitted from the manifest
+Use an atomic, recoverable cache update (for example, versioned entries plus an atomic pointer/journal) so either the old valid entry or the new valid entry remains after interruption.
+
+## Video submission may be repeated after provider acceptance
 
 **BLOCKING**  
-File: [src/graph/pipeline.ts](<repo>/src/graph/pipeline.ts:138)  
-Violates: SPEC.md §5: `Manifest.artifacts` lists every media file of the run.
+File: [src/providers/openrouter/gateway.ts](<repo>/src/providers/openrouter/gateway.ts:374), [src/core/run-context.ts](<repo>/src/core/run-context.ts:226)  
+Violates: `SPEC.md` section 8, “A paid request is sent once.”
 
-Stage artifacts are added to graph state only when the stage returns successfully. If `keyframesStage`, `speechStage`, or `shotsStage` writes media and then exhausts retries, it throws before its `artifacts` result reaches state. The report therefore omits those files despite their existing in the run directory. Record artifacts as they are written, or recover them deterministically for the report.
+A connection/request timeout from `videoGeneration.generate()` is mapped to `ProviderError("transport")`. The pipeline’s generic transport retry then calls `generateVideo()` again, resubmitting the generation. The first request may already have created and charged for a job, but its job ID was never persisted or reconciled.
+
+Use an idempotency key supported by the provider, or treat an ambiguous submission failure as a non-retriable timeout unless the original job can be recovered and polled.
+
+## Cost estimates are acknowledged placeholders, not catalog prices
+
+**BLOCKING**  
+File: [src/providers/openrouter/gateway.ts](<repo>/src/providers/openrouter/gateway.ts:60)  
+Violates: `SPEC.md` section 10 and section 11 V6.
+
+All fallback estimates are fixed “rough prices,” explicitly awaiting a live spike. TTS always reports `costUsd: null`, and other adapters only use a response usage field whose availability is unverified. Consequently the cost cap and manifest can report guessed amounts rather than API cost or catalog-derived estimates.
+
+Complete V6: verify each response’s usage field and replace constants with catalog-derived, request-specific estimates before live use.
 
 ## Not verified
 
-- No live OpenRouter call was possible, so actual support for audio-driven video inputs, polling, voice names, word timestamps, signed-result behavior, and response cost fields remains unverified.
-- The hard-coded cost estimates cannot be validated against current provider pricing without a live/catalog check.
-- I found no fake-provider/test-input special-casing, no path that changes `Line.text` before TTS, and no shell-string execution path.
+- Live OpenRouter request/response compatibility for audio-driven video, voice names, media input formats, word timestamps, polling, result retention, and signed-URL behavior requires an API key and live calls.
+- Actual provider-reported cost fields and catalog pricing could not be validated offline.
+- No fake-provider, test-model, or test-input special-casing was found. No route was found that transforms `Line.text` before the TTS request, and process launches use argument arrays.
 
 VERDICT: CHANGES_REQUESTED
