@@ -2,7 +2,7 @@
 
 Written by the runner from the output of `npm run verify`. Do not edit.
 
-**18 of 18 acceptance criteria met.**
+**21 of 21 acceptance criteria met.**
 
 | Step | Result |
 |------|--------|
@@ -34,3 +34,6 @@ Written by the runner from the output of `npm run verify`. Do not edit.
 | AC-16 typecheck, lint and architecture rules | pass |  |
 | AC-17 pronunciation | pass |  |
 | AC-18 keyframes | pass |  |
+| AC-19 resume after failure | pass |  |
+| AC-20 fresh | pass |  |
+| AC-21 judge without verdict | pass |  |
