@@ -384,7 +384,12 @@ async function agentSession(
 
   await mkdir(SESSIONS_DIR, { recursive: true });
   await copyFile(transcriptPath, resolve(SESSIONS_DIR, `${pad(session)}-${kind}.jsonl`));
-  await copyFile(settingsPath, resolve(SESSIONS_DIR, `${pad(session)}-settings.json`));
+  // The settings name absolute paths on this machine; they are kept like the
+  // transcript, with the home directory and anything token-shaped taken out.
+  await writeFile(
+    resolve(SESSIONS_DIR, `${pad(session)}-settings.json`),
+    redact(await readFile(settingsPath, "utf8")),
+  );
   // Exactly what the session was told, the owner's brief included.
   await writeFile(resolve(SESSIONS_DIR, `${pad(session)}-prompt.md`), redact(prompt));
   await rm(scratch, { recursive: true, force: true });
