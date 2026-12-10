@@ -4,6 +4,33 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 13 (review of session 12 answered; contract v5)
+
+**Done.** `npm run verify`: **22 of 22**, 59 unit tests. Both BLOCKING findings
+fixed (details and reasons in `DECISIONS.md`, session 13):
+
+- `parseIdea` rejects more than 3 sentences (outside the quoted line) with
+  `too_long`, exit 2. `countSentences` in `src/core/text.ts`;
+  `test/unit/sentences.test.ts`. No dedicated reason exists in the contract:
+  `CONTRACT-ISSUES.md`, session 13.
+- The speech request is no longer sent again after a failure that may have
+  reached the provider (dropped connection, timeout, 504): that is a
+  `timeout`. Only a refused connection or an answered 408/429/5xx stays
+  `transport`. Tests in `test/unit/gateway-requests.test.ts`.
+- Plain-fetch requests (speech, its download, generation cost, image download)
+  have a 120 s abort timeout.
+
+The owner brief of 2026-12-10 (points 1 to 10, voices 2 + 1 after resume) was
+carried out in session 8; nothing in it was left open. Contract v5 turned
+AC-06 green with no code change.
+
+**Next.** The first full live run. Check first the "assumed" items of
+`DECISIONS.md`, session 8 (`expires_at` format, `prompt` on talking models,
+when the speech generation record appears). Heteronyms and years left alone.
+
+**What cost time.** Nothing. In `gateway-requests.test.ts` the speech `routes()`
+helper is now at module level, so other describe blocks can use it.
+
 ## Session 11 (no contract change since session 8)
 
 **Done.** `npm run verify`: 21 of 22, unchanged. The last commit touching

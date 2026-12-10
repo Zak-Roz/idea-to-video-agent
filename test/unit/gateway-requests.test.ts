@@ -48,16 +48,16 @@ const speechAnswer = (
   body: unknown = { url: SIGNED, expires_at: EXPIRES, media_type: "audio/mpeg" },
 ) => json(200, body, { "x-generation-id": "gen-speech-1" });
 
-describe("speech", () => {
-  const routes = () => ({
-    "POST /audio/speech": [speechAnswer()],
-    "GET /storage/signed/take-abc": [
-      new Response(null, { status: 302, headers: { location: STORED } }),
-    ],
-    "GET /bucket/take-abc.mp3": [new Response(MP3, { headers: { "content-type": "audio/mpeg" } })],
-    "GET /generation": [json(200, { data: { id: "gen-speech-1", total_cost: 0.0041 } })],
-  });
+const routes = () => ({
+  "POST /audio/speech": [speechAnswer()],
+  "GET /storage/signed/take-abc": [
+    new Response(null, { status: 302, headers: { location: STORED } }),
+  ],
+  "GET /bucket/take-abc.mp3": [new Response(MP3, { headers: { "content-type": "audio/mpeg" } })],
+  "GET /generation": [json(200, { data: { id: "gen-speech-1", total_cost: 0.0041 } })],
+});
 
+describe("speech", () => {
   it("asks for mp3 delivered as a link, and nothing else changes the line", async () => {
     const network = standInNetwork(routes());
     const text = "Keep the lamp lit, Tom; the 'Mary Ellen' is still out there.";
@@ -148,6 +148,69 @@ describe("speech", () => {
       );
     expect(failure).toBeInstanceOf(ProviderError);
     expect((failure as ProviderError).kind).toBe("rejected");
+  });
+});
+
+describe("a speech request whose answer is lost", () => {
+  const ask = (network: ReturnType<typeof standInNetwork>) =>
+    gatewayOn(network)
+      .tts.synthesize({ model: "elevenlabs/eleven-v3", voice: "sarah", text: "Hi", attempt: 1 })
+      .then(
+        () => null,
+        (error: unknown) => error as ProviderError,
+      );
+  const refused = () =>
+    Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+    });
+  const dropped = () =>
+    Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }),
+    });
+
+  it("is a timeout, not retried, when the connection dropped after it was sent", async () => {
+    const network = standInNetwork({ "POST /audio/speech": [dropped()] });
+    const failure = await ask(network);
+    expect(failure?.kind).toBe("timeout");
+    expect(network.count("POST /audio/speech")).toBe(1);
+  });
+
+  it("is a timeout when the request timed out", async () => {
+    const network = standInNetwork({
+      "POST /audio/speech": [new DOMException("The operation timed out.", "TimeoutError")],
+    });
+    expect((await ask(network))?.kind).toBe("timeout");
+  });
+
+  it("is a timeout on a 504, which may come after the take was made", async () => {
+    const network = standInNetwork({ "POST /audio/speech": [json(504, {})] });
+    expect((await ask(network))?.kind).toBe("timeout");
+  });
+
+  it("stays a transport error when the connection was never made", async () => {
+    const network = standInNetwork({ "POST /audio/speech": [refused()] });
+    expect((await ask(network))?.kind).toBe("transport");
+  });
+
+  it("stays a transport error on a 503 or 429, which the provider answered", async () => {
+    const network = standInNetwork({ "POST /audio/speech": [json(503, {})] });
+    expect((await ask(network))?.kind).toBe("transport");
+  });
+
+  it("is sent with a time limit", async () => {
+    const network = standInNetwork(routes());
+    let signal: AbortSignal | undefined;
+    const fetcher: typeof network.fetcher = (input, init) => {
+      if (String(input).endsWith("/audio/speech")) signal = init?.signal ?? undefined;
+      return network.fetcher(input, init);
+    };
+    await gatewayOn({ ...network, fetcher }).tts.synthesize({
+      model: "elevenlabs/eleven-v3",
+      voice: "sarah",
+      text: "Hi",
+      attempt: 1,
+    });
+    expect(signal).toBeInstanceOf(AbortSignal);
   });
 });
 

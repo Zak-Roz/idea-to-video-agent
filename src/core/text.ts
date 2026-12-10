@@ -28,6 +28,60 @@ function hasNonLatinLetters(text: string): boolean {
   return false;
 }
 
+/** SPEC.md, R1: an idea of 1 to 3 sentences. `LIMITS` has no entry for it. */
+const IDEA_MAX_SENTENCES = 3;
+
+/** Words that end in a full stop without ending a sentence. */
+const ABBREVIATIONS: ReadonlySet<string> = new Set([
+  "mr",
+  "mrs",
+  "ms",
+  "dr",
+  "st",
+  "mt",
+  "jr",
+  "sr",
+  "prof",
+  "capt",
+  "lt",
+  "sgt",
+  "gen",
+  "col",
+  "vs",
+  "etc",
+  "e.g",
+  "i.e",
+  "no",
+  "approx",
+  "a.m",
+  "p.m",
+]);
+
+/**
+ * Sentences in the idea outside its quoted span: the line has its own limit
+ * of words and may itself hold several sentences. A sentence ends at a run of
+ * `.`, `!`, `?` or `…` followed by a space or the end of the text, unless the
+ * word before it is a known abbreviation or a single initial.
+ */
+export function countSentences(idea: string): number {
+  let text = idea;
+  for (const pattern of QUOTE_PATTERNS) text = text.replace(pattern, " QUOTE ");
+  let count = 0;
+  let pending = false;
+  for (const match of text.matchAll(/(\S+)(\s+|$)/g)) {
+    const token = match[1] ?? "";
+    if (/[\p{L}\p{N}]/u.test(token)) pending = true;
+    const ending = /^(.*?)[.!?…]+["')\]]*$/u.exec(token);
+    if (ending === null || !pending) continue;
+    const word = (ending[1] ?? "").replace(/^["'([]+/u, "").toLowerCase();
+    const abbreviated = token.endsWith(".") && (ABBREVIATIONS.has(word) || /^\p{L}$/u.test(word));
+    if (abbreviated) continue;
+    count += 1;
+    pending = false;
+  }
+  return pending ? count + 1 : count;
+}
+
 export function parseIdea(idea: string): ParsedIdea {
   if (idea.trim() === "") {
     return {
@@ -56,6 +110,14 @@ export function parseIdea(idea: string): ParsedIdea {
       ok: false,
       reason: "multiple_quotes",
       message: `The idea has ${spans.length} quoted spans. Quote exactly one line, or none to have the line written for you.`,
+    };
+  }
+  const sentences = countSentences(idea);
+  if (sentences > IDEA_MAX_SENTENCES) {
+    return {
+      ok: false,
+      reason: "too_long",
+      message: `The idea has ${sentences} sentences; describe it in 1 to ${IDEA_MAX_SENTENCES}.`,
     };
   }
   const line = spans[0];

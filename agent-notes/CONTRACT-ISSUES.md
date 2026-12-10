@@ -53,3 +53,14 @@ instead.
   commit b43a5c6). Same finding, re-derived independently.
 
 - **Update, session 11:** still open; contract v4 unchanged (b43a5c6).
+
+## Session 13: no rejection reason for too many sentences
+
+`src/contracts/api.ts:12`, `IdeaRejection`, and `src/contracts/policy.ts`,
+`LIMITS`. SPEC R1 limits an idea to 1 to 3 sentences, but section 3's input
+rules do not list it, `IdeaRejection` has no reason for it and `LIMITS` has no
+number for it. The implementation rejects four or more sentences with reason
+`too_long` and a local constant of 3 (`src/core/text.ts`). A person may want a
+`too_many_sentences` reason, a `LIMITS.ideaMaxSentences` entry and a line in
+section 3 that says how sentences are counted (in particular, that the quoted
+line is not counted). Low priority: the behaviour is right either way.

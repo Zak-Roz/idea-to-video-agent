@@ -257,3 +257,35 @@ assumed. **The next live run should look at the "assumed" items first.**
    at the top of each range (`FALLBACK_USD`, `catalog.ts`). Before the video
    catalog has been read (a resumed run skips preflight) the table is used
    too. **Assumed:** that billing seconds round up (`ceil`) for the estimate.
+
+## Session 13 (review of session 12 answered)
+
+- **BLOCKING 1, sentence limit: fixed.** `parseIdea` now rejects an idea of
+  more than 3 sentences with exit 2 before any provider call (R1). The
+  sentences are counted outside the quoted span, because the line has its own
+  45-word limit and may itself be several sentences (section 3). A sentence
+  ends at `.`, `!`, `?` or `…` followed by a space or the end; a known
+  abbreviation (`Dr.`, `St.`, `p.m.`, ...) or a single initial does not end
+  one, and `3.5` has no space after the point. The rejection reason is
+  `too_long`, since `IdeaRejection` in `src/contracts/api.ts` has no reason for
+  sentences (see `CONTRACT-ISSUES.md`, session 13); the message names the
+  sentence count. The limit is a local constant, `IDEA_MAX_SENTENCES = 3`,
+  because `LIMITS` has no entry for it. Only the upper bound is checked: an
+  idea with words and no full stop is one sentence, and an empty one is
+  already `empty`. (2, R1; 3)
+- **BLOCKING 2, a lost speech answer could be paid twice: fixed.** As for the
+  video submission in session 7: a failure of `POST /audio/speech` is a
+  `transport` error (retried) only when the connection was never made
+  (`neverSent`) or the provider answered with 408, 429 or a 5xx other than
+  504. A dropped connection, a timed-out request or a 504 is a `timeout`: the
+  attempt fails and nothing is sent again. Unit tests in
+  `test/unit/gateway-requests.test.ts`, "a speech request whose answer is
+  lost". (8, "A paid request is sent once"; 10)
+- **NOTE in "Not verified", no time limit on plain requests: fixed.** The
+  speech request, its download hops, the generation-cost read and the image
+  download now carry `AbortSignal.timeout(120 s)`, the same as the SDK's
+  `timeoutMs`. A timed-out download is retried against the same link by
+  `fetchAccepted`; a timed-out speech request is a `timeout` as above. The
+  other "Not verified" items (talking-model `prompt`, `expires_at` forms,
+  generation record timing, link accessibility, real billing) still need the
+  first live run; they are the "assumed" list of session 8.

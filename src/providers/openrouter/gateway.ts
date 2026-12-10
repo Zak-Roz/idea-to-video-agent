@@ -229,6 +229,8 @@ export async function fetchAccepted<T>(
 
 const API_BASE = "https://openrouter.ai/api/v1";
 const MAX_REDIRECTS = 3;
+/** The longest a plain request (speech, its download, a generation record) may take. */
+const REQUEST_TIMEOUT_MS = 120_000;
 
 /** The JSON answer of `POST /audio/speech` with `output_delivery: "url"`. */
 const SpeechLinkSchema = z.object({
@@ -436,9 +438,30 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
           response_format: "mp3",
           output_delivery: "url",
         }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
-      throw new ProviderError("transport", `speech request: ${describe(error)}`, { cause: error });
+      // A take is billed once the provider has the request, and the answer may
+      // be lost after that. Only a connection that was never made is sent
+      // again; a timed-out or dropped request ends the attempt (SPEC.md, 8).
+      if (neverSent(error)) {
+        throw new ProviderError("transport", `speech request: ${describe(error)}`, {
+          cause: error,
+        });
+      }
+      throw new ProviderError(
+        "timeout",
+        `speech request may have reached the provider, so it is not sent again: ${describe(error)}`,
+        { cause: error },
+      );
+    }
+    if (response.status === 504) {
+      const failure = await httpError("speech request", response);
+      throw new ProviderError(
+        "timeout",
+        `${failure.message} (the take may have been made, so it is not asked for again)`,
+        { status: 504 },
+      );
     }
     if (!response.ok) throw await httpError("speech request", response);
 
@@ -484,7 +507,11 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
   ): Promise<{ bytes: Uint8Array; finalUrl: string }> {
     let current = url;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      const response = await fetcher(current, { method: "GET", redirect: "manual" });
+      const response = await fetcher(current, {
+        method: "GET",
+        redirect: "manual",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       const location = response.headers.get("location");
       if (response.status >= 300 && response.status < 400 && location !== null) {
         current = new URL(location, current).toString();
@@ -509,6 +536,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
           const response = await fetcher(`${API_BASE}/generation?id=${encodeURIComponent(id)}`, {
             method: "GET",
             headers: { Authorization: `Bearer ${apiKey()}`, Accept: "application/json" },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           });
           // The record may not exist yet just after the call: a 404 is asked again.
           if (response.status === 404) {
@@ -575,7 +603,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
       bytes = await fetchAccepted(
         "image download",
         async () => {
-          const response = await fetcher(url);
+          const response = await fetcher(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
           if (!response.ok) {
             const transient = response.status === 408 || response.status === 429;
             throw new ProviderError(
