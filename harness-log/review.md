@@ -1,23 +1,27 @@
-## Input sentence limit is not enforced — BLOCKING
+## Ambiguous synchronous requests are retried and can be billed twice
 
-File: `src/core/text.ts:31`  
-Violates: SPEC.md §2, R1 (“Input is an idea of 1 to 3 sentences”).
+**BLOCKING**  
+File: [src/providers/openrouter/gateway.ts](<repo>/src/providers/openrouter/gateway.ts:102), [src/core/run-context.ts](<repo>/src/core/run-context.ts:242)  
+Contract: `SPEC.md` §8, “A paid request is sent once”; §10 cost control.
 
-`parseIdea` checks emptiness, length, script, and quoted-line rules, but accepts any number of sentences. An idea containing four or more sentences proceeds into paid stages.
+`toProviderError` maps an SDK request timeout or dropped connection to retryable `transport`. `RunContext.paid` then automatically retries it. This applies to LLM calls, transcription, and initial image-generation submissions (`generateObject` at line 382, `transcribe` at line 559, and `generateImage` at line 585). If OpenRouter accepted one of those requests but its reply was lost, the retry submits a second paid request.
 
-Expected: reject ideas outside the 1–3 sentence range as invalid input (exit 2) before provider calls.
+Video submission and speech already distinguish “never sent” from ambiguous delivery and return `timeout` for the latter; the same protection is needed for these synchronous paid endpoints, or an idempotency/result-recovery mechanism must prevent resubmission.
 
-## Ambiguous speech submissions can be charged repeatedly — BLOCKING
+## Standalone final QC makes uncapped, un-cached paid requests
 
-File: `src/providers/openrouter/gateway.ts:423-442`; retried by `src/core/services.ts:45-63`  
-Violates: SPEC.md §8 (“A paid request is sent once”) and §10 cost control.
+**NOTE**  
+File: [src/index.ts](<repo>/src/index.ts:22)  
+Contract: `SPEC.md` §9–10.
 
-A network failure while `POST /audio/speech` is in flight is always converted to `ProviderError("transport")`. The generic transport-retry loop then submits the same TTS request again. A dropped connection or request timeout does not establish that the provider did *not* accept and bill the first request, so this can create multiple paid takes while recording only the eventual successful response.
-
-Expected: treat ambiguous speech-submission failures as a non-retriable `timeout` (as `submitOnce` does for video), and only retry failures that prove the request never reached OpenRouter.
+The exported `runFinalQc` uses `directServices`, which invokes STT directly without the artifact cache, cost cap, cost events, or persistent retry state. This may be intentional for the standalone inspection API, but it means callers can incur paid recognizer calls outside the controls required of pipeline calls. If this API is intended for production use, it needs an explicit capped/cached execution context or documentation that it is diagnostic-only.
 
 ## Not verified
 
-Live calls were not made, so I could not verify actual acceptance of the assumed talking-model `prompt` field, the documented-but-inferred `expires_at` variants, availability timing of speech generation-cost records, final signed-link accessibility, or real provider billing against catalog estimates. I also could not establish a contract-required timeout bound for the plain-fetch speech request and downloads; they have no explicit abort timeout in this implementation.
+- Live OpenRouter request serialization through the SDK, especially the talking-model `prompt` field and SDK camel-case conversion.
+- Actual `expires_at` formats, signed-link accessibility and redirect behavior across both talking models.
+- Whether speech generation records are immediately available and whether reported costs match billing.
+- Real provider error behavior for ambiguous LLM, image, and STT submissions; this is precisely where the blocking retry issue must be validated.
+- No evidence of fake-provider/test-input special-casing, spoken-line rewriting, API-key persistence, or shell-string command execution was found in the reviewed source.
 
 VERDICT: CHANGES_REQUESTED
