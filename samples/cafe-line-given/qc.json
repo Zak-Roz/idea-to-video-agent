@@ -1,0 +1,248 @@
+{
+  "passed": true,
+  "gates": [
+    {
+      "gate": "final.format",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "mp4, one H.264 yuv420p 720 x 1280 30 fps stream, one AAC stream",
+      "evidence": ["final.mp4", "qc.json"]
+    },
+    {
+      "gate": "final.duration",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "9.47 s; 8 to 30 s is required",
+      "evidence": ["final.mp4", "qc.json"]
+    },
+    {
+      "gate": "final.loudness",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "integrated -14.0 LUFS (target -14 \u00b1 1.5), true peak -5.2 dBTP (at most -1)",
+      "evidence": ["final.mp4", "qc.json"]
+    },
+    {
+      "gate": "final.verbatim",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "pass (2 of 2 match): elevenlabs/scribe-v2: match; openai/whisper-large-v3: match",
+      "evidence": ["final.mp4", "qc.json"]
+    },
+    {
+      "gate": "final.speech_interval",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "speech from 4.29 s to 8.74 s; the dialogue shot is 4.03 s to 9.47 s",
+      "evidence": ["final.mp4", "qc.json"]
+    }
+  ],
+  "measurements": {
+    "durationSec": 9.466667,
+    "width": 720,
+    "height": 1280,
+    "fps": 30,
+    "videoCodec": "h264",
+    "pixelFormat": "yuv420p",
+    "audioCodec": "aac",
+    "avDiffSec": 0.0006669999999999732,
+    "integratedLufs": -14,
+    "truePeakDbtp": -5.2,
+    "speechStartSec": 4.29,
+    "speechEndSec": 8.74
+  },
+  "transcripts": [
+    {
+      "model": "elevenlabs/scribe-v2",
+      "text": "We ran out of oat milk an hour ago, so today you are getting the real thing.",
+      "words": [
+        {
+          "text": "We",
+          "startSec": 4.48,
+          "endSec": 4.56
+        },
+        {
+          "text": "ran",
+          "startSec": 4.62,
+          "endSec": 4.78
+        },
+        {
+          "text": "out",
+          "startSec": 4.84,
+          "endSec": 4.92
+        },
+        {
+          "text": "of",
+          "startSec": 4.96,
+          "endSec": 5.06
+        },
+        {
+          "text": "oat",
+          "startSec": 5.12,
+          "endSec": 5.26
+        },
+        {
+          "text": "milk",
+          "startSec": 5.3,
+          "endSec": 5.5
+        },
+        {
+          "text": "an",
+          "startSec": 5.56,
+          "endSec": 5.62
+        },
+        {
+          "text": "hour",
+          "startSec": 5.7,
+          "endSec": 5.9
+        },
+        {
+          "text": "ago,",
+          "startSec": 5.96,
+          "endSec": 6.26
+        },
+        {
+          "text": "so",
+          "startSec": 6.5,
+          "endSec": 6.64
+        },
+        {
+          "text": "today",
+          "startSec": 6.68,
+          "endSec": 7.04
+        },
+        {
+          "text": "you",
+          "startSec": 7.26,
+          "endSec": 7.34
+        },
+        {
+          "text": "are",
+          "startSec": 7.38,
+          "endSec": 7.48
+        },
+        {
+          "text": "getting",
+          "startSec": 7.52,
+          "endSec": 7.76
+        },
+        {
+          "text": "the",
+          "startSec": 7.8,
+          "endSec": 7.9
+        },
+        {
+          "text": "real",
+          "startSec": 7.98,
+          "endSec": 8.22
+        },
+        {
+          "text": "thing.",
+          "startSec": 8.36,
+          "endSec": 8.74
+        }
+      ]
+    },
+    {
+      "model": "openai/whisper-large-v3",
+      "text": " \u266a \u266a  We ran out of oat milk an hour ago, so today you are getting the real thing.",
+      "words": [
+        {
+          "text": "We",
+          "startSec": 4.29,
+          "endSec": 4.449999996423721
+        },
+        {
+          "text": "ran",
+          "startSec": 4.449999996423721,
+          "endSec": 4.630000003576279
+        },
+        {
+          "text": "out",
+          "startSec": 4.630000003576279,
+          "endSec": 4.850000002384186
+        },
+        {
+          "text": "of",
+          "startSec": 4.850000002384186,
+          "endSec": 5.0100000286102295
+        },
+        {
+          "text": "oat",
+          "startSec": 5.0100000286102295,
+          "endSec": 5.150000014305115
+        },
+        {
+          "text": "milk",
+          "startSec": 5.150000014305115,
+          "endSec": 5.349999942779541
+        },
+        {
+          "text": "an",
+          "startSec": 5.349999942779541,
+          "endSec": 5.549999990463257
+        },
+        {
+          "text": "hour",
+          "startSec": 5.549999990463257,
+          "endSec": 5.750000038146973
+        },
+        {
+          "text": "ago,",
+          "startSec": 5.750000038146973,
+          "endSec": 6.230000057220459
+        },
+        {
+          "text": "so",
+          "startSec": 6.230000057220459,
+          "endSec": 6.490000047683716
+        },
+        {
+          "text": "today",
+          "startSec": 6.490000047683716,
+          "endSec": 6.809999980926514
+        },
+        {
+          "text": "you",
+          "startSec": 6.809999980926514,
+          "endSec": 7.210000076293945
+        },
+        {
+          "text": "are",
+          "startSec": 7.210000076293945,
+          "endSec": 7.369999923706055
+        },
+        {
+          "text": "getting",
+          "startSec": 7.369999923706055,
+          "endSec": 7.5699999713897705
+        },
+        {
+          "text": "the",
+          "startSec": 7.5699999713897705,
+          "endSec": 7.79
+        },
+        {
+          "text": "real",
+          "startSec": 7.79,
+          "endSec": 8.049999990463256
+        },
+        {
+          "text": "thing.",
+          "startSec": 8.049999990463256,
+          "endSec": 8.450000085830688
+        }
+      ]
+    }
+  ]
+}

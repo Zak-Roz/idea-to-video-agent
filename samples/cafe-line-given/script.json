@@ -1,0 +1,26 @@
+{
+  "logline": "During a chaotic morning rush, a worn-out waitress pauses mid-shift, locks eyes with a customer and delivers a deadpan verdict on the cafe's supplies.",
+  "character": {
+    "description": "A woman in her early thirties with a messy bun held by a pencil, loose strands stuck to her damp forehead, tired eyes with faint shadows beneath them, wearing a rumpled olive green apron over a rolled-sleeve white shirt, a coffee stain on one sleeve, an order pad tucked in the apron pocket.",
+    "voiceKind": "female",
+    "voice": "sarah"
+  },
+  "setting": "A small, packed neighborhood cafe at 8 a.m. with steamy windows, mismatched wooden tables full of customers, a busy espresso machine in the background, stacked cups, warm morning light cutting through the fogged glass, and blurred figures moving around.",
+  "style": "Handheld naturalistic cinematic look, warm amber color grading with slightly desaturated greens, shallow depth of field, soft film grain, vertical 9:16 framing, lively ambient cafe soundscape.",
+  "shots": [
+    {
+      "id": "establishing",
+      "kind": "establishing",
+      "action": "The cafe in full rush: steam rises from the espresso machine, baristas hustle behind the counter, customers chatter and wave for attention, and the waitress weaves between crowded tables with a tray of mugs, pushing a loose strand of hair from her face before slowing to a stop beside a table.",
+      "camera": "Vertical wide shot starting high near the entrance, then drifting smoothly forward through the crowd with a gentle handheld sway, following the waitress and settling at her stopping point."
+    },
+    {
+      "id": "dialogue",
+      "kind": "dialogue",
+      "action": "The waitress stands beside the table, the tray lowered against her hip, and looks straight into the lens with her face fully visible. She gives a small weary exhale, raises one eyebrow, then speaks her line with flat, dry composure, ending with a slight shrug and a tight, ironic half-smile while the cafe bustles behind her.",
+      "camera": "Vertical medium close-up at eye level, slightly handheld, shallow focus on her face with the busy cafe softly blurred behind, a subtle slow push-in during the line.",
+      "emotion": "Weary, deadpan and dryly sarcastic, with a thin layer of warmth underneath the exhaustion.",
+      "lineId": "line-527c3f8f032b"
+    }
+  ]
+}

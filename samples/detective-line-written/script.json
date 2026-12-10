@@ -1,0 +1,26 @@
+{
+  "logline": "A rain-soaked detective combs a dark alley for a stolen necklace, then realizes it has been in her own coat pocket all along.",
+  "character": {
+    "description": "A woman in her late thirties, a weary detective with short dark wet hair, sharp tired eyes, a long charcoal trench coat with a turned-up collar, and a loosely knotted scarf, rain beading on her face.",
+    "voiceKind": "female",
+    "voice": "sarah"
+  },
+  "setting": "A narrow brick alley at night in heavy rain, with glistening puddles, steam rising from a grate, overflowing dumpsters, and a flickering sodium streetlamp casting amber light against deep blue shadows.",
+  "style": "Cinematic neo-noir with moody high-contrast lighting, rich amber and teal color palette, shallow depth of field, fine rain texture, and subtle film grain.",
+  "shots": [
+    {
+      "id": "establishing",
+      "kind": "establishing",
+      "action": "The detective sweeps a flashlight beam across wet bricks, crouches by a dumpster, and sifts through puddles and debris while rain pours around her.",
+      "camera": "Vertical wide shot from a low angle at the alley entrance, slowly pushing in as the flashlight beam cuts through the rain."
+    },
+    {
+      "id": "dialogue",
+      "kind": "dialogue",
+      "action": "She stops, slides her hand into her coat pocket, pulls out a glittering necklace, and looks into the camera with a wry, disbelieving half smile, face fully visible and lit by the streetlamp.",
+      "camera": "Vertical medium close-up at eye level, steady with a very slight push-in, shallow focus on her face with rain falling softly in the background.",
+      "emotion": "Embarrassed disbelief turning into dry, self-mocking amusement.",
+      "lineId": "line-b61feba4cd28"
+    }
+  ]
+}

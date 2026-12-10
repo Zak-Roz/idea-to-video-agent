@@ -1,6 +1,6 @@
 {
   "startedAt": "2026-12-10T10:32:39.900Z",
-  "commit": "cb9f024",
+  "commit": "8c71c2e",
   "set": "evals/golden.jsonl",
   "maxCostUsd": 1.5,
   "budgetUsd": 5,

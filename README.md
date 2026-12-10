@@ -26,6 +26,16 @@ A run costs about 0.50 USD and takes four to five minutes (live evaluation below
 
 Every model is reached through OpenRouter with that one key. The model slugs are in `src/config/models.ts`.
 
+### In the browser
+
+```bash
+npm run ui    # then open http://127.0.0.1:4173
+```
+
+The same pipeline with a page in front of it. Write an idea and watch the run stage by stage: each gate's verdict as it is given, the cost so far, then the finished video. Every past run opens with what it was built from (keyframes, clips, takes, scene sound), and a run that stopped at a check can be resumed from its page.
+
+Without a key the console still opens the two samples below as full runs, and the harness record: criteria, sessions and the live evaluation. It listens on `127.0.0.1` only and starts the same `generate` command as above, one run at a time.
+
 ### Options
 
 | Option | What it does |
@@ -47,12 +57,12 @@ The idea is English text of at most 600 characters and one to three sentences. O
 
 ## Samples
 
-Two finished videos, each made by one invocation on 2026-12-10, with the scene's own sound under the film.
+Two finished runs, each made by one invocation on 2026-12-10, with the scene's own sound under the film. `final.mp4` in each folder is the video. Next to it are the run's report, its event log, the keyframes, the take and the scene sound, so the console can show the run step by step; the two clips are left out to keep the repository small.
 
-| File | The idea | The line | Length | Cost |
-|------|----------|----------|--------|------|
-| `samples/cafe-line-given.mp4` | An exhausted waitress in a crowded, noisy cafe stops at a table during the morning rush and looks straight at a customer. She says "We ran out of oat milk an hour ago, so today you are getting the real thing" | Given in the idea, spoken word for word | 9.5 s | 0.46 USD |
-| `samples/detective-line-written.mp4` | A detective searches a rainy alley at night for a stolen necklace and then finds it in her own coat pocket. | Written by the script step: "Three hours I searched this miserable alley, and it was in my own pocket the whole time." | 9.1 s | 0.46 USD |
+| Folder | The idea | The line | Length | Cost |
+|--------|----------|----------|--------|------|
+| `samples/cafe-line-given/` | An exhausted waitress in a crowded, noisy cafe stops at a table during the morning rush and looks straight at a customer. She says "We ran out of oat milk an hour ago, so today you are getting the real thing" | Given in the idea, spoken word for word | 9.5 s | 0.46 USD |
+| `samples/detective-line-written/` | A detective searches a rainy alley at night for a stolen necklace and then finds it in her own coat pocket. | Written by the script step: "Three hours I searched this miserable alley, and it was in my own pocket the whole time." | 9.1 s | 0.46 USD |
 
 ## How it works
 
@@ -127,6 +137,8 @@ npm run eval:live                 # the whole set of ten ideas
 | `agent-notes/` | the agent | Progress, decisions, contract issues |
 | `harness-log/` | the runner | Session log, status, report, transcripts |
 | `scripts/`, `evals/` | the owner | The live evaluation, its golden set and its results |
+| `scripts/ui.ts`, `ui/` | the owner | The console in the browser. It knows the pipeline only through its command line and the files a run writes |
+| `samples/` | the owner | Two finished runs |
 
 ## Known limits
 

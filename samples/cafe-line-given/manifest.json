@@ -1,0 +1,545 @@
+{
+  "runId": "20261210-173437-e1de5d",
+  "status": "passed",
+  "idea": "An exhausted waitress in a crowded, noisy cafe stops at a table during the morning rush and looks straight at a customer. She says \"We ran out of oat milk an hour ago, so today you are getting the real thing\"",
+  "line": {
+    "id": "line-527c3f8f032b",
+    "text": "We ran out of oat milk an hour ago, so today you are getting the real thing",
+    "sha256": "527c3f8f032ba2072a59681b86567b600973ed9168d691076479208be8a53d05",
+    "source": "quoted"
+  },
+  "models": {
+    "script": "anthropic/claude-sonnet-5.5",
+    "judge": "google/gemini-3.5-flash",
+    "speech": "elevenlabs/eleven-v3",
+    "voices": "sarah, jessica, george, brian",
+    "recognizerA": "elevenlabs/scribe-v2",
+    "recognizerB": "openai/whisper-large-v3",
+    "recognizerTieBreak": "assemblyai/universal-3-6-pro",
+    "keyframes": "google/gemini-nano-banana-2.1",
+    "dialogueClip": "heygen/avatar-iv",
+    "dialogueClipFallback": "heygen/heygen-avatar-6-turbo",
+    "establishingClip": "x-ai/grok-imagine-video-1.5-lite",
+    "establishingClipFallback": "alibaba/wan-3.0"
+  },
+  "stages": [
+    {
+      "name": "intake",
+      "attempts": 1,
+      "durationMs": 2035,
+      "gates": [
+        {
+          "gate": "preflight.environment",
+          "stage": "intake",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "ffmpeg, ffprobe and every model are available",
+          "evidence": []
+        },
+        {
+          "gate": "intake.input",
+          "stage": "intake",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "one quoted line",
+          "evidence": ["input.json"]
+        }
+      ]
+    },
+    {
+      "name": "script",
+      "attempts": 1,
+      "durationMs": 8863,
+      "gates": [
+        {
+          "gate": "script.schema",
+          "stage": "script",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "schema and shot rules hold",
+          "evidence": []
+        },
+        {
+          "gate": "script.lint",
+          "stage": "script",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "no pronunciation lint findings",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "name": "speech",
+      "attempts": 1,
+      "durationMs": 20650,
+      "gates": [
+        {
+          "gate": "speech.text_identity",
+          "stage": "speech",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "SHA-256 of the text sent equals Line.sha256 (527c3f8f032ba2072a59681b86567b600973ed9168d691076479208be8a53d05)",
+          "evidence": ["line.json"]
+        },
+        {
+          "gate": "speech.length",
+          "stage": "speech",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "padded take is 5.44 s; the limit is 26 s",
+          "evidence": ["speech/take-1.padded.wav"]
+        },
+        {
+          "gate": "speech.verbatim",
+          "stage": "speech",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "pass (2 of 2 match): elevenlabs/scribe-v2: match; openai/whisper-large-v3: match",
+          "evidence": [
+            "speech/take-1.mp3",
+            "speech/take-1.elevenlabs_scribe-v2.json",
+            "speech/take-1.openai_whisper-large-v3.json"
+          ]
+        },
+        {
+          "gate": "speech.truncation",
+          "stage": "speech",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "the last 60 ms are 34.3 dB quieter than the take; at least 9 dB is required",
+          "evidence": ["speech/take-1.mp3"]
+        },
+        {
+          "gate": "speech.pronunciation",
+          "stage": "speech",
+          "attempt": 1,
+          "hard": false,
+          "verdict": "pass",
+          "details": "judge answered no. The speaker pronounced all words clearly and correctly with natural phrasing and stress.",
+          "evidence": ["speech/take-1.mp3"]
+        }
+      ]
+    },
+    {
+      "name": "keyframes",
+      "attempts": 2,
+      "durationMs": 44105,
+      "gates": [
+        {
+          "gate": "keyframe.format",
+          "stage": "keyframes",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "image is 768 x 1376; 9:16 within 5% and at least 720 x 1280 is required",
+          "evidence": ["keyframes/dialogue-1.jpeg"],
+          "shotId": "dialogue"
+        },
+        {
+          "gate": "keyframe.judge",
+          "stage": "keyframes",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "every question answered yes",
+          "evidence": ["keyframes/dialogue-1.jpeg"],
+          "shotId": "dialogue"
+        },
+        {
+          "gate": "keyframe.format",
+          "stage": "keyframes",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "image is 768 x 1376; 9:16 within 5% and at least 720 x 1280 is required",
+          "evidence": ["keyframes/establishing-1.jpeg"],
+          "shotId": "establishing"
+        },
+        {
+          "gate": "keyframe.judge",
+          "stage": "keyframes",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "every question answered yes",
+          "evidence": ["keyframes/establishing-1.jpeg"],
+          "shotId": "establishing"
+        }
+      ]
+    },
+    {
+      "name": "shots",
+      "attempts": 2,
+      "durationMs": 143676,
+      "gates": [
+        {
+          "gate": "clip.format",
+          "stage": "shots",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "heygen/avatar-iv: video is 720 x 1280; 9:16 within 5% is required",
+          "evidence": ["clips/dialogue-1.mp4"],
+          "shotId": "dialogue"
+        },
+        {
+          "gate": "clip.motion",
+          "stage": "shots",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "heygen/avatar-iv: no black or frozen stretch",
+          "evidence": ["clips/dialogue-1.mp4"],
+          "shotId": "dialogue"
+        },
+        {
+          "gate": "clip.duration",
+          "stage": "shots",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "heygen/avatar-iv: clip is 4.60 s; at least 4.43 s is required",
+          "evidence": ["clips/dialogue-1.mp4"],
+          "shotId": "dialogue"
+        },
+        {
+          "gate": "clip.lip_activity",
+          "stage": "shots",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "heygen/avatar-iv: at 8 fps: same face yes, mouth moves yes (The same woman is shown speaking in a cafe setting throughout all frames.)",
+          "evidence": [
+            "clips/dialogue-1.mp4",
+            "clips/dialogue-1-lip1-01.png",
+            "clips/dialogue-1-lip1-02.png",
+            "clips/dialogue-1-lip1-03.png",
+            "clips/dialogue-1-lip1-04.png"
+          ],
+          "shotId": "dialogue"
+        },
+        {
+          "gate": "clip.format",
+          "stage": "shots",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "x-ai/grok-imagine-video-1.5-lite: video is 400 x 736; 9:16 within 5% is required",
+          "evidence": ["clips/establishing-1.mp4"],
+          "shotId": "establishing"
+        },
+        {
+          "gate": "clip.motion",
+          "stage": "shots",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "x-ai/grok-imagine-video-1.5-lite: no black or frozen stretch",
+          "evidence": ["clips/establishing-1.mp4"],
+          "shotId": "establishing"
+        },
+        {
+          "gate": "clip.duration",
+          "stage": "shots",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "x-ai/grok-imagine-video-1.5-lite: clip is 4.04 s; 4 s \u00b1 0.5 s was requested",
+          "evidence": ["clips/establishing-1.mp4"],
+          "shotId": "establishing"
+        }
+      ]
+    },
+    {
+      "name": "assemble",
+      "attempts": 1,
+      "durationMs": 3292,
+      "gates": [
+        {
+          "gate": "sound.no_speech",
+          "stage": "assemble",
+          "attempt": 1,
+          "hard": false,
+          "verdict": "pass",
+          "details": "no words in the scene sound (pass (2 of 2 match): elevenlabs/scribe-v2: match; openai/whisper-large-v3: match); the steadiest 1.5 s start at 1.7 s (level spread 0.62 dB, -38.4 LUFS), set to -35 LUFS",
+          "evidence": [
+            "clips/establishing-1.mp4",
+            "sound/scene.wav",
+            "sound/loop.wav",
+            "sound/bed.wav"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "final-qc",
+      "attempts": 1,
+      "durationMs": 3481,
+      "gates": [
+        {
+          "gate": "final.format",
+          "stage": "final-qc",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "mp4, one H.264 yuv420p 720 x 1280 30 fps stream, one AAC stream",
+          "evidence": ["final.mp4", "qc.json"]
+        },
+        {
+          "gate": "final.duration",
+          "stage": "final-qc",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "9.47 s; 8 to 30 s is required",
+          "evidence": ["final.mp4", "qc.json"]
+        },
+        {
+          "gate": "final.loudness",
+          "stage": "final-qc",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "integrated -14.0 LUFS (target -14 \u00b1 1.5), true peak -5.2 dBTP (at most -1)",
+          "evidence": ["final.mp4", "qc.json"]
+        },
+        {
+          "gate": "final.verbatim",
+          "stage": "final-qc",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "pass (2 of 2 match): elevenlabs/scribe-v2: match; openai/whisper-large-v3: match",
+          "evidence": ["final.mp4", "qc.json"]
+        },
+        {
+          "gate": "final.speech_interval",
+          "stage": "final-qc",
+          "attempt": 1,
+          "hard": true,
+          "verdict": "pass",
+          "details": "speech from 4.29 s to 8.74 s; the dialogue shot is 4.03 s to 9.47 s",
+          "evidence": ["final.mp4", "qc.json"]
+        }
+      ]
+    },
+    {
+      "name": "report",
+      "attempts": 1,
+      "durationMs": 0,
+      "gates": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "speech/take-1.mp3",
+      "sha256": "10782508f45907f56dea792a9c2cffd68bc54574aa384a841e6d2ff63879acf1",
+      "bytes": 75275,
+      "model": "elevenlabs/eleven-v3"
+    },
+    {
+      "path": "speech/take-1.padded.wav",
+      "sha256": "cb14c24a4da11fe879ec8168d98f3ff8f666f37e414ee7a72ce9065b234493d1",
+      "bytes": 522284,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "keyframes/dialogue-1.jpeg",
+      "sha256": "67ab1e7bed8ee109c3ca806acb500b8cfedc5ad7ba3542ed32fb3c2fcab51248",
+      "bytes": 759052,
+      "model": "google/gemini-nano-banana-2.1"
+    },
+    {
+      "path": "keyframes/establishing-1.jpeg",
+      "sha256": "fd53c1b4983e06c3e8ac04705f9d67894636ceef09c04304168ff15839ecc8f4",
+      "bytes": 744800,
+      "model": "google/gemini-nano-banana-2.1"
+    },
+    {
+      "path": "clips/dialogue-1.mp4",
+      "sha256": "3527196b79da2d488b5c3ed652681347d8b47ef9d4e6e9653319709197e299f3",
+      "bytes": 3011267,
+      "model": "heygen/avatar-iv"
+    },
+    {
+      "path": "clips/dialogue-1-lip1-01.png",
+      "sha256": "2da517380e36eff231eb47b20ed4bb7f2edec926d03e4c7e218ad964890b7083",
+      "bytes": 2318514,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "clips/dialogue-1-lip1-02.png",
+      "sha256": "bbbbd380f77625fd38eeeecd61c3948ec5c38b057160a0707fa04df9cfcb02f8",
+      "bytes": 2309003,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "clips/dialogue-1-lip1-03.png",
+      "sha256": "6c68318a6faf163482a8c0c4a295a42f2e90370f2816e137500f010418d5bbb0",
+      "bytes": 2317317,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "clips/dialogue-1-lip1-04.png",
+      "sha256": "e74f2db1fc88e6a788c8efc5e3eed255fd9e612f6a84f9a221bbbfd24e65bd34",
+      "bytes": 247219,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "clips/establishing-1.mp4",
+      "sha256": "e614a60a5a6139e6f40255f2b362b763d05145d67b521f87d40c3b81e8a214b5",
+      "bytes": 1885987,
+      "model": "x-ai/grok-imagine-video-1.5-lite"
+    },
+    {
+      "path": "sound/scene.wav",
+      "sha256": "95d98980cd2edbefbf1f95f819e7655d02c9a3249a8d1d0ecd9fa9d2f530f102",
+      "bytes": 389164,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "sound/loop.wav",
+      "sha256": "0a598233de7278bcaa8c634785cd8ae9fe4057c96b0529040c5dffb55facfe96",
+      "bytes": 144078,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "sound/bed.wav",
+      "sha256": "95de8962de410099746751b2d2468b1752c11f163cf594c75958e51e47480296",
+      "bytes": 908780,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "sound/mix.wav",
+      "sha256": "8e17d11d846f6f1cfb2d03b31466aa33ff49e4cd3c7052fd8aa19dbcb24d9ea8",
+      "bytes": 1817552,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "final.mp4",
+      "sha256": "d03245e7f967c797f84b577e92622b9435f874d4a88bfed12027f1ad56ad70a4",
+      "bytes": 3479884,
+      "model": "ffmpeg"
+    },
+    {
+      "path": "qc/final-audio-1.wav",
+      "sha256": "73e8a0bdf7067d3b6d1ad1b0bdf2ca2f304b668e3d55226bef47408c3b239a37",
+      "bytes": 909356,
+      "model": "ffmpeg"
+    }
+  ],
+  "cost": {
+    "totalUsd": 0.45653,
+    "entries": [
+      {
+        "stage": "script",
+        "model": "anthropic/claude-sonnet-5.5",
+        "usd": 0.009428,
+        "source": "reported"
+      },
+      {
+        "stage": "speech",
+        "model": "elevenlabs/eleven-v3",
+        "usd": 0.006,
+        "source": "reported"
+      },
+      {
+        "stage": "speech",
+        "model": "elevenlabs/scribe-v2",
+        "usd": 0.000283555555555504,
+        "source": "reported"
+      },
+      {
+        "stage": "speech",
+        "model": "openai/whisper-large-v3",
+        "usd": 3.48e-5,
+        "source": "reported"
+      },
+      {
+        "stage": "speech",
+        "model": "google/gemini-3.5-flash",
+        "usd": 0.0032925,
+        "source": "reported"
+      },
+      {
+        "stage": "keyframes",
+        "model": "google/gemini-nano-banana-2.1",
+        "usd": 0.044553,
+        "source": "reported"
+      },
+      {
+        "stage": "keyframes",
+        "model": "google/gemini-3.5-flash",
+        "usd": 0.0064365,
+        "source": "reported"
+      },
+      {
+        "stage": "keyframes",
+        "model": "google/gemini-nano-banana-2.1",
+        "usd": 0.04593,
+        "source": "reported"
+      },
+      {
+        "stage": "keyframes",
+        "model": "google/gemini-3.5-flash",
+        "usd": 0.009216,
+        "source": "reported"
+      },
+      {
+        "stage": "shots",
+        "model": "heygen/avatar-iv",
+        "usd": 0.230747,
+        "source": "reported"
+      },
+      {
+        "stage": "shots",
+        "model": "google/gemini-3.5-flash",
+        "usd": 0.009681,
+        "source": "reported"
+      },
+      {
+        "stage": "shots",
+        "model": "x-ai/grok-imagine-video-1.5-lite",
+        "usd": 0.09,
+        "source": "reported"
+      },
+      {
+        "stage": "assemble",
+        "model": "elevenlabs/scribe-v2",
+        "usd": 0.0002477024305555105,
+        "source": "reported"
+      },
+      {
+        "stage": "assemble",
+        "model": "openai/whisper-large-v3",
+        "usd": 3.03975e-5,
+        "source": "reported"
+      },
+      {
+        "stage": "final-qc",
+        "model": "elevenlabs/scribe-v2",
+        "usd": 0.0005788444444443392,
+        "source": "reported"
+      },
+      {
+        "stage": "final-qc",
+        "model": "openai/whisper-large-v3",
+        "usd": 7.104e-5,
+        "source": "reported"
+      }
+    ]
+  },
+  "final": {
+    "path": "final.mp4",
+    "durationSec": 9.466667
+  }
+}
