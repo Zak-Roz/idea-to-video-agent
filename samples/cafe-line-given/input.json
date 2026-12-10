@@ -1,0 +1,17 @@
+{
+  "runId": "20261210-173437-e1de5d",
+  "idea": "An exhausted waitress in a crowded, noisy cafe stops at a table during the morning rush and looks straight at a customer. She says \"We ran out of oat milk an hour ago, so today you are getting the real thing\"",
+  "line": {
+    "id": "line-527c3f8f032b",
+    "text": "We ran out of oat milk an hour ago, so today you are getting the real thing",
+    "sha256": "527c3f8f032ba2072a59681b86567b600973ed9168d691076479208be8a53d05",
+    "source": "quoted"
+  },
+  "language": "en",
+  "options": {
+    "quality": "draft",
+    "maxCostUsd": 1,
+    "fresh": true,
+    "sceneSound": true
+  }
+}

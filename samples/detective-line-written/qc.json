@@ -1,0 +1,248 @@
+{
+  "passed": true,
+  "gates": [
+    {
+      "gate": "final.format",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "mp4, one H.264 yuv420p 720 x 1280 30 fps stream, one AAC stream",
+      "evidence": ["final.mp4", "qc.json"]
+    },
+    {
+      "gate": "final.duration",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "9.10 s; 8 to 30 s is required",
+      "evidence": ["final.mp4", "qc.json"]
+    },
+    {
+      "gate": "final.loudness",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "integrated -14.1 LUFS (target -14 \u00b1 1.5), true peak -4.4 dBTP (at most -1)",
+      "evidence": ["final.mp4", "qc.json"]
+    },
+    {
+      "gate": "final.verbatim",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "pass (2 of 2 match): elevenlabs/scribe-v2: match; openai/whisper-large-v3: match",
+      "evidence": ["final.mp4", "qc.json"]
+    },
+    {
+      "gate": "final.speech_interval",
+      "stage": "final-qc",
+      "attempt": 1,
+      "hard": true,
+      "verdict": "pass",
+      "details": "speech from 3.16 s to 8.54 s; the dialogue shot is 3.03 s to 9.10 s",
+      "evidence": ["final.mp4", "qc.json"]
+    }
+  ],
+  "measurements": {
+    "durationSec": 9.1,
+    "width": 720,
+    "height": 1280,
+    "fps": 30,
+    "videoCodec": "h264",
+    "pixelFormat": "yuv420p",
+    "audioCodec": "aac",
+    "avDiffSec": 0,
+    "integratedLufs": -14.1,
+    "truePeakDbtp": -4.4,
+    "speechStartSec": 3.1600003242492676,
+    "speechEndSec": 8.54
+  },
+  "transcripts": [
+    {
+      "model": "elevenlabs/scribe-v2",
+      "text": "Three hours I searched this miserable alley, and it was in my own pocket the whole time.",
+      "words": [
+        {
+          "text": "Three",
+          "startSec": 3.42,
+          "endSec": 3.72
+        },
+        {
+          "text": "hours",
+          "startSec": 3.92,
+          "endSec": 4.26
+        },
+        {
+          "text": "I",
+          "startSec": 4.36,
+          "endSec": 4.42
+        },
+        {
+          "text": "searched",
+          "startSec": 4.5,
+          "endSec": 4.84
+        },
+        {
+          "text": "this",
+          "startSec": 4.9,
+          "endSec": 5.08
+        },
+        {
+          "text": "miserable",
+          "startSec": 5.16,
+          "endSec": 5.6
+        },
+        {
+          "text": "alley,",
+          "startSec": 5.72,
+          "endSec": 5.98
+        },
+        {
+          "text": "and",
+          "startSec": 6.46,
+          "endSec": 6.54
+        },
+        {
+          "text": "it",
+          "startSec": 6.56,
+          "endSec": 6.62
+        },
+        {
+          "text": "was",
+          "startSec": 6.66,
+          "endSec": 6.74
+        },
+        {
+          "text": "in",
+          "startSec": 6.78,
+          "endSec": 6.86
+        },
+        {
+          "text": "my",
+          "startSec": 6.88,
+          "endSec": 7.04
+        },
+        {
+          "text": "own",
+          "startSec": 7.12,
+          "endSec": 7.28
+        },
+        {
+          "text": "pocket",
+          "startSec": 7.36,
+          "endSec": 7.72
+        },
+        {
+          "text": "the",
+          "startSec": 7.76,
+          "endSec": 7.82
+        },
+        {
+          "text": "whole",
+          "startSec": 7.86,
+          "endSec": 8.039
+        },
+        {
+          "text": "time.",
+          "startSec": 8.119,
+          "endSec": 8.54
+        }
+      ]
+    },
+    {
+      "model": "openai/whisper-large-v3",
+      "text": " Three hours I searched this miserable alley, and it was in my own pocket the whole time.",
+      "words": [
+        {
+          "text": "Three",
+          "startSec": 3.1600003242492676,
+          "endSec": 3.4800000190734863
+        },
+        {
+          "text": "hours",
+          "startSec": 3.4800000190734863,
+          "endSec": 3.9000000953674316
+        },
+        {
+          "text": "I",
+          "startSec": 3.9000000953674316,
+          "endSec": 4.300000190734863
+        },
+        {
+          "text": "searched",
+          "startSec": 4.300000190734863,
+          "endSec": 4.619999885559082
+        },
+        {
+          "text": "this",
+          "startSec": 4.619999885559082,
+          "endSec": 4.900000095367432
+        },
+        {
+          "text": "miserable",
+          "startSec": 4.900000095367432,
+          "endSec": 5.340000152587891
+        },
+        {
+          "text": "alley,",
+          "startSec": 5.340000152587891,
+          "endSec": 5.960000038146973
+        },
+        {
+          "text": "and",
+          "startSec": 5.960000038146973,
+          "endSec": 6.460000038146973
+        },
+        {
+          "text": "it",
+          "startSec": 6.460000038146973,
+          "endSec": 6.559999942779541
+        },
+        {
+          "text": "was",
+          "startSec": 6.559999942779541,
+          "endSec": 6.659999847412109
+        },
+        {
+          "text": "in",
+          "startSec": 6.659999847412109,
+          "endSec": 6.78000020980835
+        },
+        {
+          "text": "my",
+          "startSec": 6.78000020980835,
+          "endSec": 6.900000095367432
+        },
+        {
+          "text": "own",
+          "startSec": 6.900000095367432,
+          "endSec": 7.099999904632568
+        },
+        {
+          "text": "pocket",
+          "startSec": 7.099999904632568,
+          "endSec": 7.559999942779541
+        },
+        {
+          "text": "the",
+          "startSec": 7.559999942779541,
+          "endSec": 7.739999771118164
+        },
+        {
+          "text": "whole",
+          "startSec": 7.739999771118164,
+          "endSec": 7.900000095367432
+        },
+        {
+          "text": "time.",
+          "startSec": 7.900000095367432,
+          "endSec": 8.420000076293945
+        }
+      ]
+    }
+  ]
+}

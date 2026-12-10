@@ -8,6 +8,7 @@
   },
   "scripts": {
     "generate": "node --env-file-if-exists=.env --import tsx src/cli.ts",
+    "ui": "node --env-file-if-exists=.env --import tsx scripts/ui.ts",
     "verify": "node --import tsx harness/verify.ts",
     "agent:build": "node --import tsx harness/run.ts",
     "format": "biome check --write .",

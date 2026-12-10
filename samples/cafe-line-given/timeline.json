@@ -1,0 +1,29 @@
+{
+  "width": 720,
+  "height": 1280,
+  "fps": 30,
+  "clips": [
+    {
+      "shotId": "establishing",
+      "src": "clips/establishing-1.mp4",
+      "startSec": 0,
+      "durationSec": 4.033
+    },
+    {
+      "shotId": "dialogue",
+      "src": "clips/dialogue-1.mp4",
+      "startSec": 4.033,
+      "durationSec": 5.433
+    }
+  ],
+  "audio": [
+    {
+      "src": "speech/take-1.padded.wav",
+      "startSec": 4.033
+    },
+    {
+      "src": "sound/bed.wav",
+      "startSec": 0
+    }
+  ]
+}
