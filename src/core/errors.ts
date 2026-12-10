@@ -11,6 +11,8 @@ export interface Outcome {
   stage: StageName;
   gate: GateName | null;
   message: string;
+  /** False when a resume cannot help, though the input was valid. Default: true. */
+  resumable?: boolean;
 }
 
 /** A hard gate failed for good, or the input cannot be used. */
@@ -27,6 +29,7 @@ export class StageFailure extends Error {
       stage: outcome.stage,
       gate: outcome.gate,
       message: outcome.message,
+      ...(outcome.resumable === false ? { resumable: false } : {}),
     };
   }
 }

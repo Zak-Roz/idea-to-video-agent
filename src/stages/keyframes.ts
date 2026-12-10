@@ -144,8 +144,8 @@ async function makeKeyframe(
       continue;
     }
 
-    const ext = response.format === "jpeg" ? "jpg" : "png";
-    const rel = `keyframes/${shotId}-${attempt}.${ext}`;
+    // Named by what the file holds: the real model answers JPEG even when asked for PNG.
+    const rel = `keyframes/${shotId}-${attempt}.${response.format}`;
     const image = await ctx.media(rel, ctx.models.keyframes, response.image);
     artifacts.push(image);
 
@@ -159,7 +159,7 @@ async function makeKeyframe(
     gate(
       "keyframe.format",
       sizeOk ? "pass" : "fail",
-      `image is ${width} x ${height}; 9:16 within 1% and at least ` +
+      `image is ${width} x ${height}; 9:16 within ${LIMITS.aspectTolerance * 100}% and at least ` +
         `${LIMITS.finalWidth} x ${LIMITS.finalHeight} is required`,
       rel,
     );

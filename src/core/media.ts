@@ -116,6 +116,7 @@ interface RawStream {
   height?: number;
   avg_frame_rate?: string;
   duration?: string;
+  disposition?: { attached_pic?: number };
 }
 
 function parseRate(rate: string | undefined): number {
@@ -144,7 +145,9 @@ export async function probe(tools: Tools, path: string): Promise<ProbeInfo> {
   const formatDuration = Number(parsed.format?.duration ?? 0);
   const videos = streams.filter((stream) => stream.codec_type === "video");
   const audios = streams.filter((stream) => stream.codec_type === "audio");
-  const video = videos[0];
+  // A provider's file may carry a still image as a second video stream, in any
+  // order: the clip is the video stream that is not an attached picture.
+  const video = videos.find((stream) => stream.disposition?.attached_pic !== 1);
   const audio = audios[0];
   const duration = (value: string | undefined): number => {
     const n = Number(value);
@@ -212,6 +215,38 @@ export interface Interval {
   endSec: number;
 }
 
+/**
+ * How much quieter (RMS, dB) the last `windowSec` of the first audio stream
+ * are than the whole of it: the truncation measure of SPEC.md, section 7.1.
+ * A complete take dies away; a take cut inside a word ends loud.
+ */
+export async function endDropDb(tools: Tools, path: string, windowSec: number): Promise<number> {
+  const rate = 16_000;
+  const decoded = await runOrThrow(tools.ffmpeg, [
+    "-v",
+    "error",
+    "-i",
+    path,
+    "-map",
+    "0:a:0",
+    "-ac",
+    "1",
+    "-ar",
+    String(rate),
+    "-f",
+    "s16le",
+    "-",
+  ]);
+  const samples = Math.floor(decoded.stdout.length / 2);
+  const level = (from: number): number => {
+    let sum = 0;
+    for (let i = from; i < samples; i += 1) sum += decoded.stdout.readInt16LE(i * 2) ** 2;
+    const rms = Math.sqrt(sum / Math.max(1, samples - from)) / 32768;
+    return rms > 0 ? 20 * Math.log10(rms) : -120;
+  };
+  return level(0) - level(Math.max(0, samples - Math.round(windowSec * rate)));
+}
+
 export async function detectBlack(tools: Tools, path: string, minSec: number): Promise<Interval[]> {
   const result = await runOrThrow(tools.ffmpeg, [
     "-hide_banner",
@@ -219,7 +254,7 @@ export async function detectBlack(tools: Tools, path: string, minSec: number): P
     "-i",
     path,
     "-map",
-    "0:v:0",
+    "0:V:0",
     "-vf",
     `blackdetect=d=${minSec}:pix_th=0.10`,
     "-an",
@@ -247,7 +282,7 @@ export async function detectFreeze(
     "-i",
     path,
     "-map",
-    "0:v:0",
+    "0:V:0",
     "-vf",
     `freezedetect=n=-60dB:d=${minSec}`,
     "-an",
@@ -332,7 +367,7 @@ export async function sampleFrameSheets(
     "-i",
     input,
     "-map",
-    "0:v:0",
+    "0:V:0",
     "-vf",
     `fps=${options.fps},scale=240:-2,tile=4x3`,
     "-map_metadata",

@@ -26,6 +26,7 @@ import type {
   VideoRequest,
   VideoResponse,
 } from "../contracts/index.js";
+import { LIMITS } from "../contracts/index.js";
 import { ArtifactCache } from "./cache.js";
 import { BudgetExceeded } from "./errors.js";
 import { sha256, sha256File } from "./hash.js";
@@ -81,6 +82,16 @@ export function redactWith(secrets: readonly string[], text: string): string {
     if (escaped !== secret) out = out.split(escaped).join("[redacted]");
   }
   return out;
+}
+
+/**
+ * True when a link that runs out at `expiresAt` still works for at least
+ * `LIMITS.linkSafetyMarginSec` from `now` (SPEC.md, sections 8 and 9).
+ */
+export function linkUsable(expiresAt: string | undefined, now: Date): boolean {
+  if (expiresAt === undefined) return false;
+  const ms = Date.parse(expiresAt);
+  return !Number.isNaN(ms) && ms - now.getTime() > LIMITS.linkSafetyMarginSec * 1000;
 }
 
 export class RunContext {
@@ -216,12 +227,17 @@ export class RunContext {
     fromCache: (json: unknown, blob: Uint8Array | undefined) => T;
     /** A response that fails this is paid for but never stored, so asking again is a new call. */
     cacheable?: (response: T) => boolean;
+    /** A stored response that fails this is not replayed: the call is made again. */
+    reusable?: (response: T) => boolean;
   }): Promise<T> {
     const key = ArtifactCache.key({ version: STAGE_VERSION, ...(args.key as object) });
     const hit = await this.cache.get(key, this.options.fresh ? { onlyWrittenBy: this.runId } : {});
     if (hit !== null) {
-      this.emit({ type: "cache_hit", stage: args.stage, model: args.model });
-      return args.fromCache(hit.json, hit.blob);
+      const cached = args.fromCache(hit.json, hit.blob);
+      if (args.reusable === undefined || args.reusable(cached)) {
+        this.emit({ type: "cache_hit", stage: args.stage, model: args.model });
+        return cached;
+      }
     }
     const response = await withTransportRetries(args.call, {
       sleep: this.sleep,
@@ -300,11 +316,17 @@ export class RunContext {
       },
       estimateUsd: this.gateway.tts.estimateCostUsd(request),
       call: () => this.gateway.tts.synthesize(request),
-      toCache: (r) => ({ json: { format: r.format, costUsd: r.costUsd }, blob: r.audio }),
+      toCache: (r) => {
+        const { audio, ...json } = r;
+        return { json, blob: audio };
+      },
       fromCache: (json, blob) => ({
-        ...(json as { format: TtsResponse["format"]; costUsd: number | null }),
+        ...(json as Omit<TtsResponse, "audio">),
         audio: blob ?? new Uint8Array(),
       }),
+      // A take is only as good as its link: one that has run out, or will
+      // soon, cannot drive a talking clip (SPEC.md, section 9).
+      reusable: (r) => linkUsable(r.remoteUrlExpiresAt, this.now()),
     });
   }
 

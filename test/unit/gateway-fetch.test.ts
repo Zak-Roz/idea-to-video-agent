@@ -50,7 +50,7 @@ beforeAll(async () => {
     model: "test/video-model",
     imagePath,
     aspectRatio: "9:16",
-    resolution: "480p",
+    quality: "draft",
     prompt: "a harbour at dusk",
     durationSec: 4,
     attempt: 1,

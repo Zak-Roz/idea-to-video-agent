@@ -32,10 +32,9 @@ export function planTimeline(
   if (establishing === undefined || dialogue === undefined) {
     throw new Error("Both clips are needed to plan the timeline");
   }
-  // The dialogue shot is as long as the padded take; the clip may run longer.
-  const dialogueSec = floorToFrame(
-    Math.min(dialogue.durationSec, Math.ceil(take.paddedSec * FPS) / FPS),
-  );
+  // The dialogue shot is as long as the padded take (SPEC.md, section 4): the
+  // talking clip, driven by the raw take, is held at both ends to fill it.
+  const dialogueSec = Math.round(take.paddedSec * FPS) / FPS;
   const establishingSec = floorToFrame(
     Math.min(establishing.durationSec, LIMITS.finalMaxSec - dialogueSec),
   );
@@ -61,11 +60,17 @@ export function planTimeline(
   };
 }
 
-/** Renders a timeline to `outRel`. Paths in the timeline are relative to the run directory. */
+/**
+ * Renders a timeline to `outRel`. Paths in the timeline are relative to the run
+ * directory. `leadInSec` maps a shot to how long its first frame is held before
+ * the clip plays; every clip's last frame is held when it is shorter than its
+ * slot. Only the clip's own picture is read, never an attached thumbnail.
+ */
 export async function renderTimeline(
   ctx: RunContext,
   timeline: Timeline,
   outRel: string,
+  leadInSec: Readonly<Record<string, number>> = {},
 ): Promise<void> {
   const totalSec = timeline.clips.reduce(
     (end, clip) => Math.max(end, clip.startSec + clip.durationSec),
@@ -79,10 +84,14 @@ export async function renderTimeline(
   const h = timeline.height;
   const filters: string[] = [];
   timeline.clips.forEach((clip, index) => {
+    const lead = leadInSec[clip.shotId] ?? 0;
+    const slot = clip.durationSec.toFixed(3);
     filters.push(
-      `[${index}:v]trim=duration=${clip.durationSec.toFixed(3)},setpts=PTS-STARTPTS,` +
+      `[${index}:V:0]setpts=PTS-STARTPTS,` +
         `fps=${timeline.fps},scale=${w}:${h}:force_original_aspect_ratio=increase,` +
-        `crop=${w}:${h},setsar=1,format=yuv420p[v${index}]`,
+        `crop=${w}:${h},setsar=1,format=yuv420p,` +
+        `tpad=start_duration=${lead.toFixed(3)}:start_mode=clone:stop_duration=${slot}:stop_mode=clone,` +
+        `trim=duration=${slot},setpts=PTS-STARTPTS[v${index}]`,
     );
   });
   filters.push(
@@ -142,7 +151,9 @@ export async function assembleStage(
   ctx.attempt("assemble", attempt);
   const timeline = planTimeline(script, clips, take);
   await ctx.writeJson("timeline.json", timeline);
-  await renderTimeline(ctx, timeline, "final.mp4");
+  // The talking clip starts with the first word of the raw take; the padded
+  // take starts with the lead-in, so the clip waits for it (SPEC.md, section 4).
+  await renderTimeline(ctx, timeline, "final.mp4", { [script.shots[1].id]: LIMITS.leadInSec });
   const final = await ctx.media("final.mp4", "ffmpeg");
   return { timeline, final };
 }

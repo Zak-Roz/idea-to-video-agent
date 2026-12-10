@@ -40,6 +40,16 @@ import type {
 } from "../../contracts/index.js";
 import { ATTEMPTS, ProviderError } from "../../contracts/index.js";
 import { backoffMs } from "../../core/services.js";
+import {
+  catalogVoices,
+  FALLBACK_USD,
+  llmEstimateUsd,
+  pickResolution,
+  speechEstimateUsd,
+  type VideoModelEntry,
+  videoEstimateFromSkus,
+  videoFallbackUsd,
+} from "./catalog.js";
 
 export interface OpenRouterOptions {
   /** Absent or empty: preflight reports the missing key and nothing is sent. */
@@ -56,20 +66,6 @@ export interface OpenRouterOptions {
    */
   fetcher?: Fetcher;
 }
-
-/**
- * Rough prices used only when a response reports no cost, and for the cost
- * cap check before a call. Deliberately on the high side; to be replaced by
- * catalog prices after the live spike (V6).
- */
-export const ESTIMATED_USD = {
-  llm: 0.02,
-  tts: 0.05,
-  stt: 0.01,
-  image: 0.06,
-  audioDrivenPerSec: 0.1,
-  imageToVideoPerSec: 0.06,
-} as const;
 
 const MIME: Record<string, string> = {
   ".png": "image/png",
@@ -231,6 +227,60 @@ export async function fetchAccepted<T>(
   }
 }
 
+const API_BASE = "https://openrouter.ai/api/v1";
+const MAX_REDIRECTS = 3;
+
+/** The JSON answer of `POST /audio/speech` with `output_delivery: "url"`. */
+const SpeechLinkSchema = z.object({
+  url: z.string().min(1),
+  expires_at: z.union([z.string(), z.number()]).optional(),
+  media_type: z.string().optional(),
+});
+
+/** What a speech answer's `media_type` means for the file; null for a format the pipeline cannot use. */
+export function speechFormat(mediaType: string | undefined): TtsResponse["format"] | null {
+  if (mediaType === undefined || mediaType === "") return "mp3";
+  const type = mediaType.toLowerCase();
+  if (type.includes("mpeg") || type.includes("mp3")) return "mp3";
+  if (type.includes("wav")) return "wav";
+  return null;
+}
+
+/**
+ * `expires_at` as an ISO time. The documentation does not say whether it is
+ * an ISO string or a Unix time; both are read. When it is missing, the
+ * documented lifetime of 24 hours is assumed, less one hour.
+ */
+export function expiryOf(value: string | number | undefined, now: Date = new Date()): string {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return new Date(value < 1e12 ? value * 1000 : value).toISOString();
+  }
+  if (typeof value === "string") {
+    const asNumber = Number(value);
+    if (value.trim() !== "" && Number.isFinite(asNumber)) return expiryOf(asNumber, now);
+    const ms = Date.parse(value);
+    if (!Number.isNaN(ms)) return new Date(ms).toISOString();
+  }
+  return new Date(now.getTime() + 23 * 60 * 60 * 1000).toISOString();
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message || error.name : String(error);
+}
+
+/** A failed HTTP answer as a `ProviderError`: 408, 429 and 5xx are transient. */
+async function httpError(what: string, response: Response): Promise<ProviderError> {
+  const status = response.status;
+  const transient = status === 408 || status === 429 || status >= 500;
+  const body = (await response.text().catch(() => "")).slice(0, 500);
+  const retry = retryAfterSec(response.headers);
+  return new ProviderError(
+    transient ? "transport" : "rejected",
+    `${what}: HTTP ${status}${body ? ` ${body}` : ""}`,
+    { status, ...(retry === undefined ? {} : { retryAfterSec: retry }) },
+  );
+}
+
 function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -243,6 +293,48 @@ function textOf(content: unknown): string {
   return "";
 }
 
+/**
+ * The body of `POST /videos` (SPEC.md, section 11). The talking models take
+ * the keyframe and the take's link in `input_references`, and no
+ * `frame_images` and no duration: the clip is as long as the audio. The
+ * silent models take the keyframe as the first frame, a whole number of
+ * seconds and no audio. The resolution comes from the quality and what the
+ * model's catalog entry offers; an aspect ratio is sent only to a model whose
+ * entry lists aspect ratios.
+ */
+export function buildVideoBody(
+  request: VideoRequest,
+  entry: VideoModelEntry,
+  imageUrl: string,
+): Record<string, unknown> {
+  const resolution = pickResolution(entry.supportedResolutions, request.quality);
+  const common: Record<string, unknown> = {
+    model: request.model,
+    ...((entry.supportedAspectRatios ?? []).length > 0 ? { aspectRatio: request.aspectRatio } : {}),
+    ...(resolution === undefined ? {} : { resolution }),
+  };
+  if (request.kind === "audio_driven") {
+    if (!request.audioUrl.startsWith("https://")) {
+      throw new ProviderError("rejected", "the take's link must be an HTTPS URL");
+    }
+    return {
+      ...common,
+      inputReferences: [
+        { type: "image_url", imageUrl: { url: imageUrl } },
+        { type: "audio_url", audioUrl: { url: request.audioUrl } },
+      ],
+      ...(request.prompt === undefined ? {} : { prompt: request.prompt }),
+    };
+  }
+  return {
+    ...common,
+    frameImages: [{ type: "image_url", imageUrl: { url: imageUrl }, frameType: "first_frame" }],
+    prompt: request.prompt,
+    duration: Math.max(1, Math.round(request.durationSec)),
+    generateAudio: false,
+  };
+}
+
 export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGateway {
   const keyVariable = options.keyVariable ?? "OPENROUTER_API_KEY";
   const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
@@ -250,12 +342,16 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
   const pollIntervalMs = options.pollIntervalMs ?? 5000;
   const fetcher: Fetcher = options.fetcher ?? ((input, init) => fetch(input, init));
   let client: OpenRouter | null = null;
-  const sdk = (): OpenRouter => {
+  const apiKey = (): string => {
     if (options.apiKey === undefined || options.apiKey === "") {
       throw new ProviderError("rejected", `The API key is missing: set ${keyVariable}.`);
     }
+    return options.apiKey;
+  };
+  const sdk = (): OpenRouter => {
+    const key = apiKey();
     client ??= new OpenRouter({
-      apiKey: options.apiKey,
+      apiKey: key,
       retryConfig: { strategy: "none" },
       timeoutMs: 120_000,
       httpClient: new HTTPClient({ fetcher }),
@@ -308,22 +404,107 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
     return { object, costUsd: result.usage?.cost ?? null };
   }
 
+  /**
+   * Speech (SPEC.md, section 11). Asked for as `mp3` with
+   * `output_delivery: "url"`, the answer is JSON with a signed `url`,
+   * `expires_at` and `media_type`; the SDK's types describe only the raw audio
+   * answer, so the request is made here. The bytes are downloaded from the
+   * link, following its one redirect; the address it leads to is kept as the
+   * take's link, because one talking model refuses a redirect. An answer with
+   * no link is a refused request. The cost is `total_cost` of the generation
+   * named by the `X-Generation-Id` header.
+   */
   async function synthesize(request: TtsRequest): Promise<TtsResponse> {
-    // Unverified (V3): voice names and output formats of the speech model.
-    const stream = await guarded(() =>
-      sdk().tts.createSpeech({
-        speechRequest: {
+    const key = apiKey();
+    let response: Response;
+    try {
+      response = await fetcher(`${API_BASE}/audio/speech`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
           model: request.model,
           input: request.text,
           voice: request.voice,
-          responseFormat: "wav",
-        },
-      }),
+          response_format: "mp3",
+          output_delivery: "url",
+        }),
+      });
+    } catch (error) {
+      throw new ProviderError("transport", `speech request: ${describe(error)}`, { cause: error });
+    }
+    if (!response.ok) throw await httpError("speech request", response);
+
+    const contentType = response.headers.get("content-type") ?? "";
+    const answer = contentType.includes("json")
+      ? SpeechLinkSchema.safeParse(await response.json().catch(() => null))
+      : null;
+    if (answer === null || !answer.success) {
+      throw new ProviderError(
+        "rejected",
+        `${request.model} answered without a link to the take (${contentType || "no content type"})`,
+      );
+    }
+    const format = speechFormat(answer.data.media_type);
+    if (format === null) {
+      throw new ProviderError(
+        "rejected",
+        `${request.model} answered with ${answer.data.media_type}, not mp3 or wav`,
+      );
+    }
+    const { bytes, finalUrl } = await fetchAccepted(
+      "speech download",
+      () => downloadFollowingRedirects(answer.data.url),
+      sleep,
     );
-    // The body of an accepted request can be read only once; sending the
-    // request again would pay again, so a failure here is a timeout.
-    const audio = await fetchAccepted("speech body", () => streamBytes(stream), sleep, 0);
-    return { audio, format: "wav", costUsd: null };
+    const generationId = response.headers.get("x-generation-id");
+    return {
+      audio: bytes,
+      format,
+      costUsd: generationId === null ? null : await generationCost(generationId),
+      remoteUrl: finalUrl,
+      remoteUrlExpiresAt: expiryOf(answer.data.expires_at),
+    };
+  }
+
+  /**
+   * GETs a link without letting fetch follow redirects, so that the address
+   * the bytes really come from is known. Signed links need no key, and none is
+   * sent to the storage host.
+   */
+  async function downloadFollowingRedirects(
+    url: string,
+  ): Promise<{ bytes: Uint8Array; finalUrl: string }> {
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const response = await fetcher(current, { method: "GET", redirect: "manual" });
+      const location = response.headers.get("location");
+      if (response.status >= 300 && response.status < 400 && location !== null) {
+        current = new URL(location, current).toString();
+        continue;
+      }
+      if (!response.ok) throw await httpError("download", response);
+      return { bytes: new Uint8Array(await response.arrayBuffer()), finalUrl: current };
+    }
+    throw new ProviderError("rejected", `more than ${MAX_REDIRECTS} redirects from ${url}`);
+  }
+
+  /** `total_cost` of a generation, or null when it cannot be read: the estimate stands in. */
+  async function generationCost(id: string): Promise<number | null> {
+    try {
+      const result = await fetchAccepted(
+        `generation ${id}`,
+        () => sdk().generations.getGeneration({ id }),
+        sleep,
+      );
+      const cost = result.data.totalCost;
+      return Number.isFinite(cost) && cost >= 0 ? cost : null;
+    } catch {
+      return null;
+    }
   }
 
   async function transcribe(request: SttRequest): Promise<SttResponse> {
@@ -390,38 +571,49 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
     } else {
       throw new ProviderError("rejected", `${request.model} returned no image`);
     }
-    const format = item?.mediaType?.includes("jpeg") === true ? "jpeg" : "png";
+    // The real model answers JPEG even when PNG is asked for: the bytes decide.
+    const format = bytes[0] === 0xff && bytes[1] === 0xd8 ? "jpeg" : "png";
     return { image: bytes, format, costUsd: result.usage?.cost ?? null };
   }
 
+  /**
+   * The video models' catalog entries, read once per gateway. Unreachable is
+   * a transport error: nothing has been paid for yet, so it may be retried.
+   */
+  let videoCatalog: Map<string, VideoModelEntry> | null = null;
+  async function videoModels(): Promise<Map<string, VideoModelEntry>> {
+    if (videoCatalog !== null) return videoCatalog;
+    const listed = await fetchAccepted(
+      "video model catalog",
+      () => sdk().videoGeneration.listVideosModels(),
+      sleep,
+    ).catch((error: unknown) => {
+      throw new ProviderError("transport", describe(error), { cause: error });
+    });
+    videoCatalog = new Map(
+      listed.data.map((model) => [
+        model.id,
+        {
+          id: model.id,
+          supportedResolutions: model.supportedResolutions ?? null,
+          supportedAspectRatios: model.supportedAspectRatios ?? null,
+          pricingSkus: model.pricingSkus ?? null,
+        },
+      ]),
+    );
+    return videoCatalog;
+  }
+
+  async function videoBody(request: VideoRequest): Promise<Record<string, unknown>> {
+    const entry = (await videoModels()).get(request.model);
+    if (entry === undefined) {
+      throw new ProviderError("rejected", `${request.model} is not in the video model catalog`);
+    }
+    return buildVideoBody(request, entry, await dataUrl(request.imagePath));
+  }
+
   async function generateVideo(request: VideoRequest): Promise<VideoResponse> {
-    // Unverified (V1, V2): the audio-driven model's audio input and clip length.
-    const firstFrame = {
-      type: "image_url" as const,
-      imageUrl: { url: await dataUrl(request.imagePath) },
-      frameType: "first_frame" as const,
-    };
-    const body =
-      request.kind === "audio_driven"
-        ? {
-            model: request.model,
-            aspectRatio: request.aspectRatio,
-            resolution: request.resolution,
-            frameImages: [firstFrame],
-            inputReferences: [
-              { type: "audio_url" as const, audioUrl: { url: await dataUrl(request.audioPath) } },
-            ],
-            ...(request.prompt === undefined ? {} : { prompt: request.prompt }),
-          }
-        : {
-            model: request.model,
-            aspectRatio: request.aspectRatio,
-            resolution: request.resolution,
-            frameImages: [firstFrame],
-            prompt: request.prompt,
-            duration: Math.round(request.durationSec),
-            generateAudio: false,
-          };
+    const body = await videoBody(request);
     const job = await submitOnce(`video request to ${request.model}`, () =>
       sdk().videoGeneration.generate({ videoGenerationRequest: body as never }),
     );
@@ -466,15 +658,17 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
       return [{ kind: "missing_key", detail: keyVariable }];
     }
     const known = new Set<string>();
+    let speechVoices: Set<string> | null = null;
     try {
       const client = sdk();
       for await (const page of await client.models.list()) {
         for (const model of page.result.data) known.add(model.id);
       }
-      for (const model of (await client.videoGeneration.listVideosModels()).data) {
+      for (const model of (await videoModels()).keys()) known.add(model);
+      for (const model of (await client.tts.listModels()).data) {
         known.add(model.id);
+        if (model.id === models.speech) speechVoices = catalogVoices(model);
       }
-      for (const model of (await client.tts.listModels()).data) known.add(model.id);
       for (const model of (await client.stt.listModels()).data) known.add(model.id);
       for (const model of (await client.images.listModels()).data) known.add(model.id);
     } catch (error) {
@@ -494,25 +688,42 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
       models.establishingClip.primary,
       models.establishingClip.fallback,
     ];
-    return [...new Set(slugs)]
+    const problems: PreflightProblem[] = [...new Set(slugs)]
       .filter((slug) => !known.has(slug))
       .map((slug) => ({ kind: "unknown_model" as const, detail: slug }));
+    // A catalog entry that lists no voices cannot rule one out.
+    const offered: Set<string> | null = speechVoices;
+    if (offered !== null) {
+      for (const voice of models.voices) {
+        if (!offered.has(voice)) problems.push({ kind: "unknown_voice", detail: voice });
+      }
+    }
+    return problems;
+  }
+
+  /** From the model's price list once the catalog has been read, else from SPEC section 11. */
+  function estimateVideoUsd(request: VideoRequest): number {
+    const entry = videoCatalog?.get(request.model);
+    if (entry !== undefined) {
+      const resolution = pickResolution(entry.supportedResolutions, request.quality);
+      const fromSkus = videoEstimateFromSkus(
+        entry.pricingSkus,
+        resolution,
+        Math.ceil(request.durationSec),
+        1,
+      );
+      if (fromSkus !== null) return fromSkus;
+    }
+    return videoFallbackUsd(request);
   }
 
   return {
     name: "openrouter",
-    llm: { estimateCostUsd: () => ESTIMATED_USD.llm, generateObject },
-    tts: { estimateCostUsd: () => ESTIMATED_USD.tts, synthesize },
-    stt: { estimateCostUsd: () => ESTIMATED_USD.stt, transcribe },
-    image: { estimateCostUsd: () => ESTIMATED_USD.image, generate: generateImage },
-    video: {
-      estimateCostUsd: (request) =>
-        request.durationSec *
-        (request.kind === "audio_driven"
-          ? ESTIMATED_USD.audioDrivenPerSec
-          : ESTIMATED_USD.imageToVideoPerSec),
-      generate: generateVideo,
-    },
+    llm: { estimateCostUsd: (request) => llmEstimateUsd(request.task), generateObject },
+    tts: { estimateCostUsd: (request) => speechEstimateUsd(request.text), synthesize },
+    stt: { estimateCostUsd: () => FALLBACK_USD.recognizer, transcribe },
+    image: { estimateCostUsd: () => FALLBACK_USD.keyframe, generate: generateImage },
+    video: { estimateCostUsd: estimateVideoUsd, generate: generateVideo },
     preflight,
   };
 }

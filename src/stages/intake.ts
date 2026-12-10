@@ -23,6 +23,8 @@ function describeProblem(problem: PreflightProblem): string {
       return `The API key is missing: set ${problem.detail}.`;
     case "unknown_model":
       return `The model ${problem.detail} does not exist in the provider's catalog.`;
+    case "unknown_voice":
+      return `The voice ${problem.detail} is not one the speech model offers.`;
     case "unreachable":
       return `The provider could not be reached: ${problem.detail}.`;
   }

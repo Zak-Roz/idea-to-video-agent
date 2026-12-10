@@ -25,7 +25,7 @@ import {
   probe,
   sampleFrameSheets,
 } from "../core/media.js";
-import type { RunContext } from "../core/run-context.js";
+import { linkUsable, type RunContext } from "../core/run-context.js";
 
 /** The final file aims a little above the 8 s minimum so rounding cannot take it under. */
 const TARGET_MIN_TOTAL_SEC = 9;
@@ -75,7 +75,7 @@ async function checkClip(
     formatOk ? "pass" : "fail",
     video === null
       ? "the file has no video stream"
-      : `video is ${video.width} x ${video.height}; 9:16 within 1% is required`,
+      : `video is ${video.width} x ${video.height}; 9:16 within ${LIMITS.aspectTolerance * 100}% is required`,
   );
   if (video === null) {
     return { ok: false, failedGate: "clip.format", problem: "no video stream", durationSec };
@@ -194,6 +194,29 @@ async function lipActivity(
   return { verdict: "fail", details: `${notes.join("; ")}; still unsure`, evidence };
 }
 
+/**
+ * The link the talking model fetches the take from. No clip is asked for with
+ * a link that has run out or will within the safety margin: the request would
+ * be refused, and no resume can bring the link back (SPEC.md, section 8).
+ */
+function usableTakeLink(ctx: RunContext, take: SpeechTake): string {
+  const url = take.audio.remoteUrl;
+  if (url !== undefined && linkUsable(take.audio.remoteUrlExpiresAt, ctx.now())) return url;
+  const when =
+    take.audio.remoteUrlExpiresAt === undefined
+      ? "the take has no link"
+      : `the link to take ${take.attempt} runs out at ${take.audio.remoteUrlExpiresAt}`;
+  throw new StageFailure({
+    stage: "shots",
+    gate: null,
+    message:
+      `The talking model can no longer fetch the take: ${when}, and a link must work ` +
+      `for at least ${LIMITS.linkSafetyMarginSec / 60} more minutes. A resume cannot ` +
+      `make a new link; run the idea again to make a new take.`,
+    resumable: false,
+  });
+}
+
 async function makeClip(
   ctx: RunContext,
   args: {
@@ -207,7 +230,6 @@ async function makeClip(
   },
   artifacts: MediaRef[],
 ): Promise<ShotClip> {
-  const resolution = ctx.options.quality === "final" ? "720p" : "480p";
   // One set is two attempts on the primary and one on the fallback; a resume
   // after a failed gate adds another set (SPEC.md, section 8).
   const round = [
@@ -215,10 +237,9 @@ async function makeClip(
     ...Array<string>(ATTEMPTS.clipFallback).fill(args.models.fallback),
   ];
   const plan = Array.from({ length: ctx.options.rounds }, () => round).flat();
-  const speech = {
-    startSec: LIMITS.leadInSec,
-    endSec: LIMITS.leadInSec + args.take.speechSec,
-  };
+  // The talking model is driven by the raw take, so the line is spoken from
+  // the start of its clip; the lead-in and the tail are made at assembly.
+  const speech = { startSec: 0, endSec: args.take.speechSec };
   let lastGate: GateName | null = null;
   let lastProblem = "no clip was produced";
 
@@ -248,19 +269,28 @@ async function makeClip(
       model,
       imagePath: ctx.abs(args.keyframe.image.path),
       aspectRatio: "9:16" as const,
-      resolution,
+      quality: ctx.options.quality,
       attempt,
     };
-    const request: VideoRequest =
-      args.kind === "audio_driven"
-        ? {
-            ...base,
-            kind: "audio_driven",
-            audioPath: ctx.abs(args.take.paddedAudio.path),
-            durationSec: args.durationSec,
-            prompt: args.prompt,
-          }
-        : { ...base, kind: "image_to_video", prompt: args.prompt, durationSec: args.durationSec };
+    let request: VideoRequest;
+    if (args.kind === "audio_driven") {
+      const audioUrl = usableTakeLink(ctx, args.take);
+      request = {
+        ...base,
+        kind: "audio_driven",
+        audioPath: ctx.abs(args.take.audio.path),
+        audioUrl,
+        durationSec: args.durationSec,
+        prompt: args.prompt,
+      };
+    } else {
+      request = {
+        ...base,
+        kind: "image_to_video",
+        prompt: args.prompt,
+        durationSec: args.durationSec,
+      };
+    }
 
     let response: Awaited<ReturnType<typeof ctx.services.video>>;
     try {
@@ -349,7 +379,8 @@ export async function shotsStage(
       kind: "audio_driven",
       models: ctx.models.dialogueClip,
       prompt: `${dialogueShot.action}. Emotion: ${dialogueShot.emotion}. Camera: ${dialogueShot.camera}.`,
-      durationSec: take.paddedSec,
+      // The clip is as long as the raw take, minus the quiet end the model leaves out.
+      durationSec: take.speechSec,
       take,
     },
     artifacts,

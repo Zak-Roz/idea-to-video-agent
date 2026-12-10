@@ -15,10 +15,10 @@ import { ATTEMPTS, LIMITS, PronunciationJudgeSchema, ProviderError } from "../co
 import { StageFailure } from "../core/errors.js";
 import { sha256 } from "../core/hash.js";
 import { askJudge } from "../core/judge.js";
-import { padTake, probe } from "../core/media.js";
+import { endDropDb, padTake, probe } from "../core/media.js";
 import type { RunContext } from "../core/run-context.js";
 import { describeFindings, lintPronunciation } from "../core/text.js";
-import { checkVerbatim, speechSpan } from "../core/verbatim.js";
+import { checkVerbatim } from "../core/verbatim.js";
 
 export function safeName(model: string): string {
   return model.replace(/[^A-Za-z0-9._-]+/g, "_");
@@ -30,6 +30,15 @@ export function chooseVoices(script: Script, voices: readonly string[]): [string
     : (voices[0] ?? script.character.voice);
   const alternate = voices.find((voice) => voice !== primary) ?? primary;
   return [primary, alternate];
+}
+
+/**
+ * One set of speech attempts is two in the primary voice and one in the
+ * alternate; every resume after a failed gate adds the same set again.
+ */
+export function voiceFor(attempt: number, primary: string, alternate: string): string {
+  const inSet = (attempt - 1) % ATTEMPTS.speech;
+  return inSet === ATTEMPTS.speech - 1 ? alternate : primary;
 }
 
 export interface SpeechResult {
@@ -124,7 +133,7 @@ export async function speechStage(
       });
     }
 
-    const voice = attempt >= 3 ? alternateVoice : primaryVoice;
+    const voice = voiceFor(attempt, primaryVoice, alternateVoice);
     let response: Awaited<ReturnType<typeof ctx.services.tts>>;
     try {
       response = await ctx.services.tts("speech", {
@@ -141,7 +150,12 @@ export async function speechStage(
 
     const takeRel = `speech/take-${attempt}.${response.format}`;
     const paddedRel = `speech/take-${attempt}.padded.wav`;
-    const audio = await ctx.media(takeRel, ctx.models.speech, response.audio);
+    const audio: MediaRef = {
+      ...(await ctx.media(takeRel, ctx.models.speech, response.audio)),
+      // The link the talking model fetches this take from (SPEC.md, sections 5 and 11).
+      remoteUrl: response.remoteUrl,
+      remoteUrlExpiresAt: response.remoteUrlExpiresAt,
+    };
     await padTake(
       ctx.tools,
       ctx.abs(takeRel),
@@ -191,23 +205,21 @@ export async function speechStage(
       ...transcriptFiles,
     ]);
 
-    const span = speechSpan(verbatim.transcripts);
-    const marginSec = span === null ? null : speechSec - span.endSec;
-    const complete = marginSec !== null && marginSec >= LIMITS.truncationMarginSec - 1e-6;
+    // A complete take dies away; one cut inside a word ends loud (SPEC.md, 7.1).
+    const dropDb = await endDropDb(ctx.tools, ctx.abs(takeRel), LIMITS.truncationWindowSec);
+    const complete = dropDb >= LIMITS.truncationMinDropDb;
     gate(
       "speech.truncation",
       complete ? "pass" : "fail",
-      marginSec === null
-        ? "no words were recognized"
-        : `last word ends ${marginSec.toFixed(3)} s before the end of the take; ` +
-            `at least ${LIMITS.truncationMarginSec} s is required`,
-      [takeRel, ...transcriptFiles],
+      `the last ${LIMITS.truncationWindowSec * 1000} ms are ${dropDb.toFixed(1)} dB quieter ` +
+        `than the take; at least ${LIMITS.truncationMinDropDb} dB is required`,
+      [takeRel],
     );
 
     if (!verbatim.passed || !complete) {
       lastGate = verbatim.passed ? "speech.truncation" : "speech.verbatim";
       lastProblem = verbatim.passed
-        ? "the take is cut off after its last word"
+        ? "the take is cut off: it ends loud instead of dying away"
         : "the recognizers did not hear the line word for word";
       continue;
     }

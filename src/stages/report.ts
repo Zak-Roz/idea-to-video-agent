@@ -92,7 +92,7 @@ export function manifestFromEvents(
       gate: args.outcome.gate,
       message: args.outcome.message,
       resumeCommand:
-        args.outcome.status === "invalid_input"
+        args.outcome.status === "invalid_input" || args.outcome.resumable === false
           ? null
           : resumeCommand(
               args.runId,
