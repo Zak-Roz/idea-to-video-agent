@@ -4,6 +4,27 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 9 (no contract change since session 8)
+
+**Done.** `npm run verify`: 21 of 22, unchanged. The contract is still v4, so
+AC-06 is still blocked by the issue in `CONTRACT-ISSUES.md` (session 8).
+Re-checked the arithmetic against `test/fakes/audio.ts`: the last 60 ms of a
+linear 80 ms decay have an RMS of at most 0.75/sqrt(3) = 0.43 of the tone, so
+no RMS measure against the whole take can reach 9 dB (at most 7.3 dB, less with
+the lead-in silence counted). Only a peak-based reference would pass, and SPEC
+7.1 and `LIMITS` say RMS, so the measure stays as written. Spot-checked the
+owner brief of 2026-12-10 (points 1 to 10, the resume voice fix, the unit tests
+in `test/unit/gateway-requests.test.ts`): all in place from session 8.
+
+**Next.** Unchanged: a person decides AC-06 (longer decay in the fake, shorter
+window, or lower limit). Once the contract moves, re-run
+`npx vitest run test/acceptance/ac-06-truncation.test.ts`; no code change
+should be needed. Then the first full live run, starting with the "assumed"
+items in `DECISIONS.md`, session 8.
+
+**What cost time.** Nothing. If AC-06 is still red and the contract tag has not
+changed, do not spend the session on it.
+
 ## Session 8 (SPEC v0.5, contract v4, owner brief after the live spike)
 
 **Done.** `npm run verify`: everything green except AC-06, **21 of 22**.

@@ -43,3 +43,8 @@ instead.
   a lower limit (the spike measured complete takes at 11 to 74 dB and cut takes
   under 8 dB, so 7 dB would sit inside the gap no longer). AC-06 stays unmet
   until then; every other criterion passes.
+
+- **Update, session 9:** still open; contract v4 unchanged. Re-checked: with
+  `tailSilenceSec: 0` the RMS drop over the last 60 ms is bounded by 7.3 dB
+  for any RMS reference, so the case cannot pass under SPEC 7.1 without a
+  change to the fake, the window or the limit.
