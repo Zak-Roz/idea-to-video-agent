@@ -301,3 +301,22 @@ assumed. **The next live run should look at the "assumed" items first.**
   in configuration order (`allVoices` in `src/config/models.ts`). (9)
 - **Preflight checks all four voices** against the speech model's catalog;
   a catalog entry that lists no voices still rules none out. (10, 11)
+
+## Session 16 (review of session 15 answered)
+
+- **BLOCKING, ambiguous synchronous requests: fixed.** The LLM call, the
+  transcription and the image request now go through `submitOnce`, like the
+  video submission and speech already did. A dropped connection, a timed-out
+  request or a 504 is a `timeout` (the attempt fails; nothing is sent again);
+  only a connection that was never made or an answered 408/429/5xx stays
+  `transport` and is retried. Every stage already treats a non-transport
+  `ProviderError` as a failed attempt, so no stage changed. The cost of the
+  lost answer is not recorded, the known limit SPEC 8 names. Unit tests in
+  `test/unit/gateway-requests.test.ts`. (8, 10)
+- **NOTE, standalone `runFinalQc`: documented, not changed.** `FinalQcInput`
+  (locked, `src/contracts/api.ts`) has no run directory and no cost cap, so
+  there is nothing to cache into or cap against. It is an inspection entry
+  point with bounded cost: one transcription per recognizer in `models.stt`,
+  retried only when it cannot have reached the provider (now true after the
+  fix above). Stated in its doc comment in `src/index.ts`. The pipeline's own
+  final QC runs through `RunContext` with cache, cap and cost events. (9, 10)

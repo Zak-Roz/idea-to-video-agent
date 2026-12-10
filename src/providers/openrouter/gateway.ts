@@ -129,14 +129,6 @@ export function toProviderError(error: unknown): unknown {
   return error;
 }
 
-async function guarded<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    throw toProviderError(error);
-  }
-}
-
 /** Error codes of a connection that was never made, so no request reached the provider. */
 const NOT_SENT_CODES = new Set([
   "ECONNREFUSED",
@@ -382,7 +374,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
     if (request.system !== undefined) messages.push({ role: "system", content: request.system });
     messages.push({ role: "user", content: parts });
 
-    const result = await guarded(() =>
+    const result = await submitOnce(`request to ${request.model}`, () =>
       sdk().chat.send({
         chatRequest: {
           model: request.model,
@@ -556,7 +548,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
   async function transcribe(request: SttRequest): Promise<SttResponse> {
     // No prompt, hint or key terms: the recognizer is not told what to expect.
     const data = (await readFile(request.audioPath)).toString("base64");
-    const result = await guarded(() =>
+    const result = await submitOnce(`transcription by ${request.model}`, () =>
       sdk().stt.createTranscription({
         sttRequest: {
           model: request.model,
@@ -582,7 +574,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
         imageUrl: { url: await dataUrl(path) },
       })),
     );
-    const result = await guarded(() =>
+    const result = await submitOnce(`image request to ${request.model}`, () =>
       sdk().images.generate({
         imageGenerationRequest: {
           model: request.model,

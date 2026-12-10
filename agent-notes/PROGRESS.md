@@ -4,6 +4,29 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 16 (review of session 15 answered)
+
+**Done.** `npm run verify`: **23 of 23**, unit tests extended. Review findings
+(reasons in `DECISIONS.md`, session 16):
+
+- BLOCKING fixed: LLM, transcription and image submissions go through
+  `submitOnce` in `src/providers/openrouter/gateway.ts`, so an answer lost
+  after sending (dropped connection, timed-out request, 504) is a `timeout`
+  and is never sent again. The old `guarded` helper is gone. New tests:
+  "a synchronous paid request whose answer is lost" in
+  `test/unit/gateway-requests.test.ts` (SDK paths `/chat/completions`,
+  `/audio/transcriptions`, `/images`).
+- NOTE on standalone `runFinalQc`: documented as an inspection entry point
+  with bounded cost; the locked `FinalQcInput` has no place for a cap.
+
+The owner brief (voice suits the character) was carried out in session 14.
+
+**Next.** The first live run, as in session 13; also check how the real
+provider reports a lost LLM/STT/image answer.
+
+**What cost time.** Nothing. The image provider method is `generate`, not
+`generateImage` (the latter is the gateway-internal function name).
+
 ## Session 14 (contract v6: the voice suits the character)
 
 **Done.** `npm run verify`: **23 of 23**, 60 unit tests. Owner brief of

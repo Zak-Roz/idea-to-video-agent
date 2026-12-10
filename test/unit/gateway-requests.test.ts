@@ -7,6 +7,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { DEFAULT_MODELS } from "../../src/config/models.js";
 import { ProviderError, type VideoRequest } from "../../src/contracts/index.js";
 import { pickResolution, videoEstimateFromSkus } from "../../src/providers/openrouter/catalog.js";
@@ -261,6 +262,57 @@ async function sentBody(request: VideoRequest): Promise<Record<string, unknown>>
   const [body] = network.bodies("POST /videos");
   return body ?? {};
 }
+
+describe("a synchronous paid request whose answer is lost", () => {
+  const lost = () =>
+    Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }),
+    });
+  const neverMade = () =>
+    Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+    });
+  const calls = {
+    "POST /chat/completions": (gateway: ReturnType<typeof gatewayOn>) =>
+      gateway.llm.generateObject({
+        model: "google/gemini-2.5-flash",
+        task: "script",
+        prompt: "Hi",
+        schema: z.object({ ok: z.boolean() }),
+      }),
+    "POST /audio/transcriptions": (gateway: ReturnType<typeof gatewayOn>) =>
+      gateway.stt.transcribe({ model: "openai/whisper-1", audioPath }),
+    "POST /images": (gateway: ReturnType<typeof gatewayOn>) =>
+      gateway.image.generate({
+        model: "google/image",
+        prompt: "a lamp",
+        aspectRatio: "9:16",
+        attempt: 1,
+      }),
+  };
+  const failure = (call: () => Promise<unknown>) =>
+    call().then(
+      () => null,
+      (error: unknown) => error as ProviderError,
+    );
+
+  for (const [route, call] of Object.entries(calls)) {
+    it(`${route}: is a timeout, sent once, when the connection dropped or the gateway timed out`, async () => {
+      for (const reply of [lost(), json(504, {})]) {
+        const network = standInNetwork({ [route]: [reply] });
+        expect((await failure(() => call(gatewayOn(network))))?.kind).toBe("timeout");
+        expect(network.count(route)).toBe(1);
+      }
+    });
+
+    it(`${route}: stays a transport error when it never reached the provider or was answered 503`, async () => {
+      for (const reply of [neverMade(), json(503, {})]) {
+        const network = standInNetwork({ [route]: [reply] });
+        expect((await failure(() => call(gatewayOn(network))))?.kind).toBe("transport");
+      }
+    });
+  }
+});
 
 describe("the talking-clip request", () => {
   it("gives heygen/avatar-iv the keyframe and the take's link as references, with its aspect ratio", async () => {
