@@ -428,6 +428,10 @@ async function reviewSession(report: VerifyReport, options: Options): Promise<Ve
     CONTRACT_TAG,
   );
   const reviewPath = resolve(LOG_DIR, "review.md");
+  // The review of an earlier run must not be read as this one's: a reviewer
+  // that stops before writing anything would otherwise leave the old verdict
+  // in place, and a fix session would answer findings about code long gone.
+  await rm(reviewPath, { force: true });
   say(`session ${session} (review): starting ${options.reviewerCommand} in a read-only sandbox`);
 
   // A different vendor's model, with no write access to anything.
