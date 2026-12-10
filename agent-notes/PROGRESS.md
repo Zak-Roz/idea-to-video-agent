@@ -4,6 +4,26 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 11 (no contract change since session 8)
+
+**Done.** `npm run verify`: 21 of 22, unchanged. The last commit touching
+`test/fakes/audio.ts`, `src/contracts/`, `test/support/`, the AC-06 test or
+`SPEC.md` is still b43a5c6 (v4). Re-read `synthesizeTake`: the speech is a
+constant-amplitude tone ending in a linear 80 ms decay, so with
+`tailSilenceSec: 0` the last 60 ms cannot be more than 7.3 dB below the take's
+RMS; SPEC 7.1 asks for 9 dB. No code change was made. The owner brief of
+2026-12-10 was carried out in session 8 (see that entry).
+
+**Next.** A person decides AC-06 (`CONTRACT-ISSUES.md`, session 8). Session 12
+is the last one: if the contract has moved, run
+`npx vitest run test/acceptance/ac-06-truncation.test.ts` first. If it has not,
+there is nothing to do for AC-06.
+
+**What cost time.** Nothing. The session's git hook refuses listing tags, and
+also any command whose text names a refused git subcommand (even inside a
+heredoc). Check the contract with
+`git log --oneline -3 -- test/fakes/audio.ts src/contracts/ SPEC.md`.
+
 ## Session 10 (no contract change since session 8)
 
 **Done.** `npm run verify`: 21 of 22, unchanged. The last contract commit is

@@ -51,3 +51,5 @@ instead.
 
 - **Update, session 10:** still open; contract v4 unchanged (last contract
   commit b43a5c6). Same finding, re-derived independently.
+
+- **Update, session 11:** still open; contract v4 unchanged (b43a5c6).
