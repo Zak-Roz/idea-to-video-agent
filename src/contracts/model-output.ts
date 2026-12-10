@@ -7,6 +7,7 @@
  * `ScriptOutputGeneratedSchema.line` does.
  */
 import { z } from "zod";
+import { VoiceKindSchema } from "./artifacts.js";
 
 export const LLM_TASKS = [
   "script",
@@ -24,8 +25,12 @@ export const ScriptOutputQuotedSchema = z.strictObject({
   logline: shortText,
   character: z.strictObject({
     description: shortText,
-    /** One of the voices offered in the request. */
-    voice: z.string().min(1),
+    /**
+     * The kind of voice that suits the character. A model never names a
+     * voice: given names to choose from, it could return one of the wrong
+     * kind, or one that does not exist.
+     */
+    voiceKind: VoiceKindSchema,
   }),
   setting: shortText,
   style: shortText,

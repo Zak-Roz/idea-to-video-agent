@@ -12,7 +12,7 @@
  * - Media goes in as absolute file paths and comes back as bytes.
  */
 import type { z } from "zod";
-import type { Word } from "./artifacts.js";
+import type { VoiceKind, Word } from "./artifacts.js";
 import type { LlmTask } from "./model-output.js";
 
 /**
@@ -192,10 +192,11 @@ export interface ModelConfig {
   judge: string;
   speech: string;
   /**
-   * At least two voices, named as the speech model's catalog names them; the
-   * third speech attempt uses a different one.
+   * Two voices of each kind, named as the speech model's catalog names them.
+   * A set of speech attempts uses the first, and the second for its last
+   * attempt. A character never gets a voice of the other kind.
    */
-  voices: readonly [string, string, ...string[]];
+  voices: Readonly<Record<VoiceKind, readonly [string, string]>>;
   recognizers: readonly [string, string];
   recognizerTieBreak: string;
   keyframes: string;
