@@ -15,7 +15,7 @@
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, resolve } from "node:path";
 import { PROTECTED_PATHS, RUNNER_OWNED_PATHS } from "./contract.js";
 import { ROOT } from "./lib.js";
@@ -151,12 +151,28 @@ export function agentArgs(prompt: string, limits: SessionLimits, settingsPath: s
   ];
 }
 
-/** Transcripts are committed, so home paths and anything shaped like a key are removed. */
+/**
+ * Logs are committed, so anything shaped like a key is removed from them, and
+ * so is what a stored log must not say about the machine it was made on: where the
+ * repository lies, the home directory, and the account name. The repository
+ * becomes `<repo>` in every form it is written in, the home directory `~`,
+ * and the account name in a file listing `user`.
+ */
 export function redact(text: string): string {
-  return text
-    .replaceAll(homedir(), "~")
-    .replace(/sk-(or|ant)-[A-Za-z0-9_-]{8,}/g, "sk-$1-[REDACTED]")
-    .replace(/gh[pousr]_[A-Za-z0-9]{20,}/g, "gh_[REDACTED]");
+  const home = homedir();
+  const account = userInfo().username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return (
+    text
+      .replaceAll(ROOT, "<repo>")
+      .replaceAll(ROOT.startsWith(home) ? `~${ROOT.slice(home.length)}` : ROOT, "<repo>")
+      // Claude Code names a project's folder after its path, slashes as dashes.
+      .replaceAll(ROOT.replaceAll("/", "-"), "-repo")
+      .replaceAll(home, "~")
+      // The owner column of `ls -l`.
+      .replace(new RegExp(`\\b${account}(\\s+(?:staff|wheel|admin|root))`, "g"), "user$1")
+      .replace(/sk-(or|ant)-[A-Za-z0-9_-]{8,}/g, "sk-$1-[REDACTED]")
+      .replace(/gh[pousr]_[A-Za-z0-9]{20,}/g, "gh_[REDACTED]")
+  );
 }
 
 interface StreamEvent {
