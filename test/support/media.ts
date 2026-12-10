@@ -69,8 +69,14 @@ export interface AudioStreamInfo {
 export interface ProbeInfo {
   formatName: string;
   durationSec: number;
+  /** Streams of type video, a still image attached as a thumbnail included. */
   videoStreams: number;
   audioStreams: number;
+  /** Video streams that are only an attached picture. */
+  attachedPictures: number;
+  /** Stream types in the order the file holds them. */
+  streamTypes: string[];
+  /** The first video stream that is not an attached picture. */
   video: VideoStreamInfo | null;
   audio: AudioStreamInfo | null;
 }
@@ -85,6 +91,7 @@ interface RawStream {
   duration?: string;
   sample_rate?: string;
   channels?: number;
+  disposition?: { attached_pic?: number };
 }
 
 function parseRate(rate: string | undefined): number {
@@ -113,13 +120,16 @@ export async function probe(path: string): Promise<ProbeInfo> {
   const formatDuration = Number(parsed.format?.duration ?? 0);
   const videos = streams.filter((stream) => stream.codec_type === "video");
   const audios = streams.filter((stream) => stream.codec_type === "audio");
-  const video = videos[0];
+  const pictures = videos.filter((stream) => stream.disposition?.attached_pic === 1);
+  const video = videos.find((stream) => stream.disposition?.attached_pic !== 1);
   const audio = audios[0];
   return {
     formatName: parsed.format?.format_name ?? "",
     durationSec: formatDuration,
     videoStreams: videos.length,
     audioStreams: audios.length,
+    attachedPictures: pictures.length,
+    streamTypes: streams.map((stream) => stream.codec_type ?? ""),
     video: video
       ? {
           codec: video.codec_name ?? "",
@@ -171,6 +181,41 @@ export async function measureLoudness(path: string): Promise<Loudness> {
     integratedLufs: Number(integrated),
     truePeakDbtp: peak === "-inf" ? Number.NEGATIVE_INFINITY : Number(peak),
   };
+}
+
+/**
+ * How much quieter the end of a sound file is than the file as a whole, in
+ * dB (RMS): the measure behind the truncation gate of SPEC.md, section 7.1.
+ */
+export async function endDropDb(path: string, windowSec: number): Promise<number> {
+  const rate = 16_000;
+  const decoded = await runOrThrow(FFMPEG, [
+    "-v",
+    "error",
+    "-i",
+    path,
+    "-map",
+    "0:a:0",
+    "-ac",
+    "1",
+    "-ar",
+    String(rate),
+    "-f",
+    "s16le",
+    "-",
+  ]);
+  const pcm = new Int16Array(
+    decoded.stdout.buffer,
+    decoded.stdout.byteOffset,
+    Math.floor(decoded.stdout.length / 2),
+  );
+  const level = (from: number): number => {
+    let sum = 0;
+    for (let i = from; i < pcm.length; i += 1) sum += (pcm[i] ?? 0) ** 2;
+    const rms = Math.sqrt(sum / Math.max(1, pcm.length - from)) / 32768;
+    return rms > 0 ? 20 * Math.log10(rms) : -120;
+  };
+  return level(0) - level(Math.max(0, pcm.length - Math.round(windowSec * rate)));
 }
 
 export interface Interval {

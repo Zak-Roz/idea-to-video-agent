@@ -67,7 +67,7 @@ beforeAll(async () => {
   test = await startTestRun(
     sandbox,
     {
-      takes: { calls: [{ tailSilenceSec: 0.02 }] },
+      takes: { calls: [{ cutOff: true }] },
       clips: {
         [PRIMARY]: {
           calls: [

@@ -19,9 +19,11 @@ Look for, in this order:
    speech model.
 3. The OpenRouter adapters under `src/providers/openrouter/`. They cannot be
    exercised offline, so read them against the provider interfaces in
-   `src/contracts/providers.ts`: error mapping to `ProviderError` kinds,
-   timeouts, downloading results before signed URLs expire, cost reporting.
-   Say plainly what could not be judged without a live call.
+   `src/contracts/providers.ts` and against `SPEC.md`, section 11, which
+   records what the live providers accepted and refused: request shapes, error
+   mapping to `ProviderError` kinds, timeouts, downloading results before
+   signed URLs expire, cost reporting. Say plainly what could not be judged
+   without a live call.
 4. Paid calls that bypass the cost cap or the artifact cache; retries that
    could repeat a paid call needlessly.
 5. Secrets: any path by which the API key could reach a log, an artifact, an
