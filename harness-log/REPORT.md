@@ -44,16 +44,16 @@ None.
 
 ## Commits made by hand on this branch since the contract was locked
 
-- bb7104d Nazarii Kozynets: Keep the work of session 1, which was stopped by hand
-- db830bb Nazarii Kozynets: Merge contract v2 into the agent's branch
-- c793ac7 Nazarii Kozynets: Merge contract v3 into the agent's branch
-- 893ab27 Nazarii Kozynets: Merge contract v4 into the agent's branch
-- 0e67f05 Nazarii Kozynets: Merge contract v5 into the agent's branch
-- cb9f024 Nazarii Kozynets: Merge the live evaluation into the agent's branch
-- 16f4d84 Nazarii Kozynets: Merge the first live evaluation into the agent's branch
-- d199496 Nazarii Kozynets: Merge contract v6 into the agent's branch
-- 24ba541 Nazarii Kozynets: Merge contract v7 into the agent's branch
-- a283ca2 Nazarii Kozynets: Merge contract v8 into the agent's branch
+- 0adc72a Nazarii Kozynets: Keep the work of session 1, which was stopped by hand
+- 6787a73 Nazarii Kozynets: Merge contract v2 into the agent's branch
+- aca08d3 Nazarii Kozynets: Merge contract v3 into the agent's branch
+- 2afc2db Nazarii Kozynets: Merge contract v4 into the agent's branch
+- eeb30f7 Nazarii Kozynets: Merge contract v5 into the agent's branch
+- 8c71c2e Nazarii Kozynets: Merge the live evaluation into the agent's branch
+- 9892a4a Nazarii Kozynets: Merge the first live evaluation into the agent's branch
+- dbcabbf Nazarii Kozynets: Merge contract v6 into the agent's branch
+- 5bc5372 Nazarii Kozynets: Merge contract v7 into the agent's branch
+- 13c2022 Nazarii Kozynets: Merge contract v8 into the agent's branch
 
 ## Where to look
 

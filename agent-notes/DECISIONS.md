@@ -369,7 +369,7 @@ assumed. **The next live run should look at the "assumed" items first.**
 
 - **BLOCKING, ambiguous synchronous requests: already fixed, gap closed.** The
   LLM, transcription and image calls have gone through `submitOnce` since
-  session 16 (commit 8fc4ef3): a timed-out request or a dropped connection is a
+  session 16 (commit 6159832): a timed-out request or a dropped connection is a
   `timeout`, sent once. The finding's description (SDK timeout -> retryable
   `transport` -> `RunContext.paid` retries) is the code before that commit.
   One gap remained and is now closed: an answered 500, 502 or proxy 52x (e.g.
