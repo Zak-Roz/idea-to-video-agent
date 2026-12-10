@@ -12,7 +12,8 @@
     "agent:build": "node --import tsx harness/run.ts",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "check:openrouter": "node --env-file-if-exists=.env --import tsx scripts/check-openrouter.ts"
+    "check:openrouter": "node --env-file-if-exists=.env --import tsx scripts/check-openrouter.ts",
+    "eval:live": "node --env-file-if-exists=.env --import tsx scripts/eval-live.ts"
   },
   "dependencies": {
     "@langchain/core": "^1.5.3",
