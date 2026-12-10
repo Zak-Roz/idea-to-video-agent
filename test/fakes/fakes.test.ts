@@ -18,12 +18,20 @@ import {
   ScriptOutputQuotedSchema,
 } from "../../src/contracts/index.js";
 import { buildFinalLike } from "../support/final-like.js";
-import { detectBlack, detectFreeze, endDropDb, measureLoudness, probe } from "../support/media.js";
+import {
+  detectBlack,
+  detectFreeze,
+  endDropDb,
+  levelsDb,
+  measureLoudness,
+  probe,
+} from "../support/media.js";
 import { TEST_MODELS } from "../support/models.js";
 import {
   createFakeWorld,
   DEFAULT_GENERATED_LINE,
   FAKE_PRICES,
+  SCENE_EVENT_AT,
   type Scenario,
   SPEECH_LINK_LIFETIME_MS,
   TALKING_TRIM_SEC,
@@ -272,6 +280,7 @@ describe("fake video models", () => {
         model: silentModel,
         prompt: "waves",
         durationSec: expectedSec,
+        sound: false,
       });
     }
     const path = join(dir, `${name}.mp4`);
@@ -365,6 +374,142 @@ describe("fake video models", () => {
       "ok",
       "error",
     ]);
+  });
+
+  it("a clip asked for sound has an even bed with one louder event, and no words in it", async () => {
+    const w = world();
+    const imagePath = await keyframe();
+    const response = await w.gateway.video.generate({
+      kind: "image_to_video",
+      model: silentModel,
+      imagePath,
+      aspectRatio: "9:16",
+      quality: "draft",
+      attempt: 1,
+      prompt: "waves",
+      durationSec: 5,
+      sound: true,
+    });
+    const path = join(dir, "with-sound.mp4");
+    await writeFile(path, response.video);
+    // As the real model returns it: the picture, the sound, the thumbnail.
+    expect((await probe(path)).streamTypes).toEqual(["video", "audio", "video"]);
+    expect(w.select({ capability: "video" })[0]?.video?.sound).toBe(true);
+
+    const levels = await levelsDb(path, 0.25);
+    const eventAt = Math.floor((SCENE_EVENT_AT * 5 + 0.1) / 0.25);
+    const bed = levels.filter((_level, index) => Math.abs(index - eventAt) > 2);
+    expect(Math.max(...bed) - Math.min(...bed)).toBeLessThan(6);
+    expect(Math.min(...bed)).toBeGreaterThan(-46);
+    expect(Math.max(...bed)).toBeLessThan(-32);
+    expect((levels[eventAt] ?? -120) - Math.max(...bed)).toBeGreaterThan(8);
+
+    // Each recognizer has its own way of saying "that is not speech".
+    const a = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
+    const b = await w.gateway.stt.transcribe({ model: RECOGNIZER_B, audioPath: path });
+    const c = await w.gateway.stt.transcribe({
+      model: TEST_MODELS.recognizerTieBreak,
+      audioPath: path,
+    });
+    expect(a.text).toBe("[noise]");
+    expect(a.words.map((word) => word.text)).toEqual(["[noise]"]);
+    expect(b.text).toBe("*sigh*");
+    expect(c.text).toBe("");
+    expect(c.words).toEqual([]);
+  });
+
+  it("a clip planned with no sound, or with somebody talking, is what the plan says", async () => {
+    for (const [sound, expected] of [
+      ["none", null],
+      ["speech", "there is somebody talking back there"],
+    ] as const) {
+      const w = world({ clips: { [silentModel]: { rest: { sound } } } });
+      const response = await w.gateway.video.generate({
+        kind: "image_to_video",
+        model: silentModel,
+        imagePath: await keyframe(),
+        aspectRatio: "9:16",
+        quality: "draft",
+        attempt: 1,
+        prompt: "waves",
+        durationSec: 4,
+        sound: true,
+      });
+      const path = join(dir, `sound-${sound}.mp4`);
+      await writeFile(path, response.video);
+      if (expected === null) {
+        expect((await probe(path)).audioStreams).toBe(0);
+        continue;
+      }
+      for (const recognizer of [RECOGNIZER_A, RECOGNIZER_B, TEST_MODELS.recognizerTieBreak]) {
+        const heard = await w.gateway.stt.transcribe({ model: recognizer, audioPath: path });
+        expect(heard.text.toLowerCase()).toContain(expected);
+      }
+    }
+  });
+
+  it("a line over a bed of scene sound is heard as it was spoken, with a note beside it", async () => {
+    const wrong = "meet me at the cold lighthouse before midnight";
+    const w = world({
+      soundHeardAs: [{ model: RECOGNIZER_B, text: "Bye." }],
+      mishear: [{ model: TEST_MODELS.recognizerTieBreak, take: 1, text: wrong, underSound: true }],
+    });
+    const clip = await w.gateway.video.generate({
+      kind: "image_to_video",
+      model: silentModel,
+      imagePath: await keyframe(),
+      aspectRatio: "9:16",
+      quality: "draft",
+      attempt: 1,
+      prompt: "waves",
+      durationSec: 12,
+      sound: true,
+    });
+    const bedPath = join(dir, "bed-source.mp4");
+    await writeFile(bedPath, clip.video);
+    const take = w.speak(LINE);
+    const plain = await buildFinalLike({ dir, name: "no-bed", take, establishingSec: 5 });
+    const built = await buildFinalLike({
+      dir,
+      name: "with-bed",
+      take,
+      establishingSec: 5,
+      bedPath,
+    });
+
+    // The bed does not move the film's loudness, and it is there from the start.
+    const loudness = await measureLoudness(built.path);
+    expect(Math.abs(loudness.integratedLufs - LIMITS.targetLufs)).toBeLessThan(
+      LIMITS.lufsTolerance,
+    );
+    const levels = await levelsDb(built.path, 0.1);
+    expect(Math.min(...levels.slice(2, 45))).toBeGreaterThan(-55);
+    expect(Math.max(...(await levelsDb(plain.path, 0.1)).slice(2, 45))).toBeLessThan(-60);
+
+    const a = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: built.path });
+    expect(a.text).toContain(LINE);
+    expect(a.text.startsWith("[noise] ")).toBe(true);
+    // The note comes with a time of its own, long before the line.
+    expect(a.words[0]).toMatchObject({ text: "[noise]" });
+    expect(a.words[0]?.startSec ?? 9).toBeLessThan(1);
+    const spoken = a.words.filter((word) => !word.text.startsWith("["));
+    expect(spoken.map((word) => word.text)).toEqual(LINE.split(" "));
+    const expectedStart = built.dialogue.startSec + LIMITS.leadInSec + 0.05;
+    expect(Math.abs((spoken[0]?.startSec ?? 0) - expectedStart)).toBeLessThan(0.08);
+
+    // A recognizer that makes up words for sound alone does not do it in a film.
+    const b = await w.gateway.stt.transcribe({ model: RECOGNIZER_B, audioPath: built.path });
+    expect(b.text).toContain("*sigh*");
+    expect(b.text).not.toContain("Bye");
+    const alone = await w.gateway.stt.transcribe({ model: RECOGNIZER_B, audioPath: bedPath });
+    expect(alone.text).toContain("Bye.");
+
+    // A recognizer told to lose the line under sound loses it there only.
+    const tieBreak = TEST_MODELS.recognizerTieBreak;
+    const under = await w.gateway.stt.transcribe({ model: tieBreak, audioPath: built.path });
+    const clean = await w.gateway.stt.transcribe({ model: tieBreak, audioPath: plain.path });
+    expect(under.text).toBe(wrong);
+    expect(clean.text).toBe(LINE);
   });
 
   it("planned defects are real defects", async () => {

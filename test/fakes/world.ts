@@ -16,7 +16,9 @@
  * talking model takes the audio only as that link, returns a clip a little
  * shorter than the audio, at 25 fps, with the audio stream first; the silent
  * model returns 400 x 736 at 24 fps with a thumbnail as a second video
- * stream; keyframes are 768 x 1376.
+ * stream; keyframes are 768 x 1376. Asked for sound, the silent model adds a
+ * quiet, even bed with one louder event in it; a recognizer given that sound
+ * alone writes a note about it, not words.
  */
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -63,6 +65,14 @@ export const FAKE_PRICES = {
 /** How much of the quiet end of the audio the fake talking model leaves out. */
 export const TALKING_TRIM_SEC = 0.05;
 
+/** The fake scene sound: an even bed, and one event that starts this far into the clip. */
+export const SCENE_EVENT_AT = 0.6;
+export const SCENE_EVENT_SEC = 0.4;
+/** How much louder than the bed the event is, as a factor: 5 is 14 dB. */
+const SCENE_EVENT_GAIN = 5;
+/** Puts the bed near -38 dBFS, about as loud as the real models' scene sound. */
+const SCENE_BED_GAIN = 1;
+
 export const DEFAULT_GENERATED_LINE =
   "The lanterns are lit and the harbor is finally quiet tonight";
 
@@ -105,6 +115,12 @@ export interface ClipPlan extends Fault {
   landscape?: boolean;
   /** Added to the expected duration; negative makes the clip too short. */
   durationDeltaSec?: number;
+  /**
+   * What the clip's sound is when the request asks for sound. `scene`
+   * (default): a quiet, even bed with one louder event. `none`: the model
+   * returns no sound all the same. `speech`: somebody talks in it.
+   */
+  sound?: "scene" | "none" | "speech";
 }
 
 export interface MishearRule {
@@ -116,6 +132,24 @@ export interface MishearRule {
   text: string;
   /** How many times the rule applies. Default: every time. */
   times?: number;
+  /**
+   * The rule applies only when the take is heard with other sound around it,
+   * as in a film with a bed of scene sound: the recognizer loses the line
+   * under the bed, and hears it right in a film without one.
+   */
+  underSound?: boolean;
+}
+
+/**
+ * What a recognizer writes for sound that is not speech, instead of its usual
+ * note, when it is given that sound alone, with no voice in the file. Real
+ * recognizers made up words for scene sound alone, not for a film.
+ */
+export interface SoundRule {
+  /** Recognizer slug. */
+  model: string;
+  /** Words here are words the recognizer made up: it wrote them, nobody said them. */
+  text: string;
 }
 
 export interface Scenario {
@@ -131,6 +165,7 @@ export interface Scenario {
   llmFaults?: Partial<Record<LlmTask, Plan<Fault>>>;
   takes?: Plan<TakePlan>;
   mishear?: readonly MishearRule[];
+  soundHeardAs?: readonly SoundRule[];
   images?: Plan<ImagePlan>;
   /** Clip plans per video model slug, counted per model. */
   clips?: Readonly<Record<string, Plan<ClipPlan>>>;
@@ -177,6 +212,8 @@ export interface FakeCall {
     audioUrl: string | undefined;
     /** SHA-256 of the file at `audioPath` when the call was made. */
     audioSha256: string | undefined;
+    /** Whether the request asked for the sound of the scene. */
+    sound: boolean | undefined;
   };
 }
 
@@ -478,12 +515,13 @@ export class FakeWorld {
     };
   }
 
-  private mishear(model: string, take: number, spoken: string): string {
+  private mishear(model: string, take: number, spoken: string, underSound: boolean): string {
     const rules = this.scenario.mishear ?? [];
     for (let i = 0; i < rules.length; i += 1) {
       const rule = rules[i];
       const left = this.mishearLeft[i] ?? 0;
       if (rule && rule.model === model && rule.take === take && left > 0) {
+        if (rule.underSound === true && !underSound) continue;
         this.mishearLeft[i] = left - 1;
         return rule.text;
       }
@@ -502,34 +540,66 @@ export class FakeWorld {
     return `${plain}.`;
   }
 
+  /**
+   * What a recognizer writes for sound that is not speech. Real ones differ:
+   * one tags it, one writes a stage direction, one writes nothing.
+   */
+  private soundNote(model: string, alone: boolean): string {
+    const rule = (this.scenario.soundHeardAs ?? []).find((entry) => entry.model === model);
+    if (rule && alone) return rule.text;
+    if (model === this.models.recognizers[0]) return "[noise]";
+    if (model === this.models.recognizers[1]) return "*sigh*";
+    return "";
+  }
+
   private async transcribe(request: SttRequest): Promise<SttResponse> {
     this.next(`stt:${request.model}`);
     const call = this.record("stt", request.model, FAKE_PRICES.stt);
     const bytes = await readFile(request.audioPath);
     const analysis = await analyzeAudio(request.audioPath, this.ffmpegPath);
 
-    const parts: string[] = [];
-    const words: Word[] = [];
+    const heard: { startSec: number; endSec: number; text: string }[] = [];
     const takesHeard: number[] = [];
+    const alone = !analysis.segments.some((segment) => segment.take !== null);
     for (const segment of analysis.segments) {
-      let text = "[noise]";
+      let text = this.soundNote(request.model, alone);
       if (segment.take !== null) {
         const spoken = this.takes.get(segment.take);
         if (spoken) {
           takesHeard.push(segment.take);
-          text = this.style(request.model, this.mishear(request.model, segment.take, spoken.text));
+          const underSound = analysis.background.length > 0;
+          text = this.style(
+            request.model,
+            this.mishear(request.model, segment.take, spoken.text, underSound),
+          );
         }
       }
-      const tokens = text.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token));
-      const step = (segment.endSec - segment.startSec) / Math.max(1, tokens.length);
+      heard.push({ startSec: segment.startSec, endSec: segment.endSec, text });
+    }
+    for (const stretch of analysis.background) {
+      // One note where the sound starts, as real recognizers place it.
+      heard.push({
+        startSec: stretch.startSec,
+        endSec: Math.min(stretch.endSec, stretch.startSec + 0.3),
+        text: this.soundNote(request.model, alone),
+      });
+    }
+    heard.sort((a, b) => a.startSec - b.startSec);
+
+    const parts: string[] = [];
+    const words: Word[] = [];
+    for (const item of heard) {
+      if (item.text === "") continue;
+      const tokens = item.text.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token));
+      const step = (item.endSec - item.startSec) / Math.max(1, tokens.length);
       tokens.forEach((token, index) => {
         words.push({
           text: token,
-          startSec: round3(segment.startSec + index * step),
-          endSec: round3(segment.startSec + (index + 1) * step),
+          startSec: round3(item.startSec + index * step),
+          endSec: round3(item.startSec + (index + 1) * step),
         });
       });
-      parts.push(text);
+      parts.push(item.text);
     }
 
     const text = parts.join(" ");
@@ -626,6 +696,7 @@ export class FakeWorld {
       audioPath: talking ? request.audioPath : undefined,
       audioUrl: talking ? request.audioUrl : undefined,
       audioSha256,
+      sound: talking ? undefined : request.sound,
     };
     this.failIfPlanned(call, plan);
     if (talking) await this.refuseBadAudioLink(call, request, audioSha256 ?? "");
@@ -653,7 +724,32 @@ export class FakeWorld {
         args.push("-c:a", "aac", "-b:a", "128k", "-ar", "48000");
       } else {
         expectedSec = request.durationSec;
-        args.push("-an");
+        const sound = request.sound ? (plan.sound ?? "scene") : "none";
+        if (sound === "none") {
+          args.push("-an");
+        } else {
+          // A low, even bed with one louder event at 60% of the clip: where
+          // the steadiest stretch is not is then a fact the tests can use.
+          const eventAt = (SCENE_EVENT_AT * expectedSec).toFixed(3);
+          const eventEnd = (SCENE_EVENT_AT * expectedSec + SCENE_EVENT_SEC).toFixed(3);
+          const bed =
+            "anoisesrc=color=white:seed=11:sample_rate=48000:amplitude=0.9," +
+            "highpass=f=60,highpass=f=60,lowpass=f=110,lowpass=f=110," +
+            `volume=${SCENE_BED_GAIN},` +
+            `volume=enable='between(t,${eventAt},${eventEnd})':volume=${SCENE_EVENT_GAIN}`;
+          args.push("-f", "lavfi", "-i", bed);
+          if (sound === "speech") {
+            // Somebody talks in the scene: a take of its own, half a second in.
+            const voice = join(dir, "voice.wav");
+            await writeFile(voice, this.speak("there is somebody talking back there"));
+            args.push("-i", voice, "-filter_complex");
+            args.push("[2:a]adelay=500:all=1[v];[1:a][v]amix=inputs=2:normalize=0[a]");
+            args.push("-map", "0:v:0", "-map", "[a]");
+          } else {
+            args.push("-map", "0:v:0", "-map", "1:a:0");
+          }
+          args.push("-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2");
+        }
       }
       const durationSec = Math.max(0.2, expectedSec + (plan.durationDeltaSec ?? 0));
       args.push("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p");
@@ -677,8 +773,12 @@ export class FakeWorld {
           "-map",
           "0:v:0",
           "-map",
+          "0:a?",
+          "-map",
           "1:v:0",
           "-c:v:0",
+          "copy",
+          "-c:a",
           "copy",
           "-c:v:1",
           "mjpeg",

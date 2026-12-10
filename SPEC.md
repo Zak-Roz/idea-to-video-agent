@@ -1,6 +1,6 @@
 # SPEC: idea-to-video agent (PoC)
 
-Status: v0.6, 2026-12-10. Section 11 is what a live spike with a real key
+Status: v0.7, 2026-12-10. Section 11 is what a live spike with a real key
 showed. The whole document is the contract the implementation is tested
 against.
 
@@ -24,6 +24,12 @@ providers now behave as the real ones did. Changes are marked "(v0.5)".
 v0.6 follows the first time a person watched the results. Eight videos passed
 every gate; in one of them a man spoke in a woman's voice. Changes are marked
 "(v0.6)".
+
+v0.7 follows what the same person heard: the establishing shot is silent, and
+a film that starts in silence feels unfinished. Four ways to fill it were
+tried on real output and listened to; the one chosen is the scene's own sound,
+made by the video model and carried under the whole film. Changes are marked
+"(v0.7)".
 
 ## 1. Purpose
 
@@ -49,7 +55,7 @@ requirements, it stops with a report; it never delivers a weaker video instead.
 ## 3. Command line
 
 ```bash
-npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh]
+npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh] [--no-sound]
 npm run generate -- --resume <runId> [--max-cost <usd>]
 ```
 
@@ -77,6 +83,9 @@ Input rules:
 
 `--fresh` starts a run that takes nothing from the artifact cache (section 9).
 It cannot be combined with `--resume`: exit 2 (v0.4).
+
+`--no-sound` makes the film without scene sound (section 4): the establishing
+shot is then silent, as it was before v0.7.
 
 `--resume <runId>` takes no idea: the run already has one. What it does
 depends on how the run ended (v0.4):
@@ -122,6 +131,36 @@ clip is held for the lead-in, the clip plays, and its last frame is held to
 the end of the padded take. The sound of the final file is the padded take, so
 the dialogue shot lasts exactly as long as the padded take, and the lips move
 in step with the words.
+
+Scene sound (v0.7). The establishing clip is asked for with the natural sound
+of its scene: rain, a cafe, the sea. That sound becomes a quiet bed under the
+whole film, written to `sound/bed.wav`:
+
+- under the establishing shot, the clip's sound as the model made it;
+- under the dialogue shot, the steadiest 1.5 s of that sound, repeated with
+  crossfades of 0.3 s. A repeat is free, and taking the steadiest stretch
+  keeps an event in the sound (a door, a sigh) from coming back every second
+  and a half;
+- the bed is set to -35 LUFS under the establishing shot and 3.5 dB lower
+  under the dialogue shot, fades in over 0.5 s and out over the last 0.8 s.
+  The loudness of the final file (section 7.5) is set after the bed is mixed
+  in.
+
+Scene sound is decoration. It can never fail a run:
+
+- Before it is used, the clip's sound is given to the recognizers. If two of
+  them hear words in it (the third is consulted as in section 7.1), or the
+  clip came with no sound, the film is made without a bed. The soft gate
+  `sound.no_speech` records `pass` when the bed is used and `warn` when it is
+  not.
+- If the final check (section 7.5) fails on a film with a bed, the film is
+  rebuilt without the bed and checked again.
+
+Tried and not chosen: music from a music model under the whole film (it makes
+the film one piece, and is one more model that can sing), the clip's sound
+under the establishing shot only (it stops dead at the cut), and a clip
+generated as long as the whole film for its sound alone (the most natural, at
+a third more per film).
 
 ## 5. Artifacts
 
@@ -219,6 +258,15 @@ but never fail the run on their own.
   and two exact matches out of three pass; when neither matches, the third is
   not called, because two of three can no longer be reached (v0.2).
   Contractions are not expanded: `don't` and `do not` are different.
+- **Sound notes.** Recognizers describe sounds that are not speech:
+  `[gentle music]`, `*sigh*`, `(laughs)`, `♪`. Such a note is not a word.
+  Before a transcript is compared, text in square or round brackets or
+  between asterisks is removed from it, and so is any word with no letter or
+  digit; the same words are removed from the recognizer's word timings. The
+  line itself is never changed by this rule. Words a recognizer makes up for a
+  sound are another matter and are caught: on scene sound alone one of the
+  three wrote "Bye." and "I'm sorry.", which is why no single recognizer
+  decides anything (v0.7).
 - **Truncation.** The last 60 ms of the raw take are at least 9 dB quieter
   (RMS) than the take as a whole. v0.4 asked for 0.15 s of silence after the
   last word; real takes have 0.03 s, so every one of them would have failed. A
@@ -252,7 +300,12 @@ human review.
   text, captions, watermark or interface; matches the character and setting;
   no obvious anatomical defects. For the dialogue keyframe also: the face is
   fully visible, roughly frontal, mouth closed.
-- Any `no` fails. `unsure` fails on the face questions and warns on the rest.
+- Any `no` fails. `unsure` fails on the two face questions (fully visible,
+  roughly frontal) and warns on the rest.
+- The mouth question only warns, whatever the answer (v0.7). v0.6 failed the
+  keyframe on it, and a live run ended there: three good portraits of a
+  smiling woman, lips slightly parted, were thrown away one after another. A
+  talking model does not need a closed mouth to start from.
 
 ### 7.4 Shot clips (hard)
 
@@ -314,7 +367,7 @@ far more than a new question.
 | keyframes | 3 per shot | judge findings are fed back | none | exit 1 |
 | dialogue clip | 2 on primary, 1 on fallback | new generation | second audio-driven model | exit 1 |
 | establishing clip | 2 on primary, 1 on fallback | new generation | second video model | exit 1 |
-| assemble, final-qc | 2 | rebuild from `Timeline` | none | exit 1 |
+| assemble, final-qc | 2 | the film is rebuilt without scene sound | none | exit 1 |
 
 - Transport errors (timeouts, 429, 5xx) are retried up to 3 times per call with
   exponential backoff and jitter, honouring `Retry-After`. They do not count as
@@ -369,6 +422,7 @@ runs/<runId>/
   speech/take-<n>.<ext>  speech/take-<n>.padded.wav  speech/take-<n>.<model>.json
   keyframes/<shotId>-<n>.<ext>
   clips/<shotId>-<n>.mp4
+  sound/bed.wav
   timeline.json  final.mp4  qc.json
   manifest.json  events.jsonl  artifacts.jsonl  checkpoints.sqlite
 .cache/artifacts/<sha256>/...
@@ -481,6 +535,14 @@ was refused.
   `x-ai/grok-imagine-video-1.5-lite` at 480p: 400 x 736, 24 fps, 3.04 s for 3,
   with a JPEG thumbnail as a second video stream marked as an attached
   picture. `alibaba/wan-3.0` at 480p: 478 x 856, 30 fps, 3.00 s.
+- **Scene sound (v0.7).** With `generate_audio: true` the silent models
+  return the clip with an AAC track at the same price. The sound is quiet
+  (-37 to -40 LUFS) and mostly even, with an event here and there. Asked for
+  a crowded cafe with "no single voice standing out", the model made a murmur
+  in which no recognizer found a word. Heard alone, the sound made one
+  recognizer write notes (`[background noise]`, `[sighs]`), one write words
+  that were not there, and one write nothing. Under a film, all three still
+  heard the line word for word.
 - **Video jobs.** The submission answers 202 with an `id`. `GET /videos/{id}`
   goes from `pending` to `in_progress` to `completed`; the jobs took 50 to 100
   seconds. The result is read from `GET /videos/{id}/content?index=0` with the
@@ -559,7 +621,7 @@ them one by one. AC-16 is the static part of the same command.
 | AC-01 | Line extraction handles each quote style, no quotes, and rejects more than one quoted span with exit 2 | R1, R6 |
 | AC-02 | In quoted mode the text received by the TTS provider is byte-identical to the quoted span, and no model output schema can carry line text | R5 |
 | AC-03 | In generated mode the line is frozen after the script gate and a lint finding causes regeneration, at most 3 attempts | R5, R6, R8 |
-| AC-04 | The normalizer and comparison pass a table of cases: punctuation, case, apostrophes, numbers; insertions, deletions, substitutions and contraction changes are detected | R5 |
+| AC-04 | The normalizer and comparison pass a table of cases: punctuation, case, apostrophes, numbers; insertions, deletions, substitutions and contraction changes are detected; a recognizer's notes about sounds are not words (v0.7) | R5 |
 | AC-05 | Verbatim gate: two exact matches pass; when exactly one of the two matches, the third recognizer is consulted and two of three pass; otherwise a new take; three failed takes end the run with exit 1 and a report | R5 |
 | AC-06 | A take that was cut off, ending loud instead of dying away, fails the truncation gate; a complete take with no silence after its last word passes (v0.5) | R5 |
 | AC-07 | The establishing duration is planned so the total is within 8 to 30 s, and a take that cannot fit ends with exit 2 | R2 |
@@ -573,12 +635,13 @@ them one by one. AC-16 is the static part of the same command.
 | AC-15 | Preflight exits 2 for a missing key, a missing ffmpeg, an unknown model slug and an unknown voice (v0.5) | R3 |
 | AC-16 | Typecheck, lint and the architecture rules of section 12 pass | quality |
 | AC-17 | Pronunciation check: `yes` triggers exactly one new take, `unsure` only warns, and neither can fail the run (v0.2) | R8 |
-| AC-18 | Keyframe gate: an image of the wrong size, or one the judge rejects, is regenerated, at most 3 attempts per shot, then exit 1; no video is made before both keyframes pass (v0.2) | R7 |
+| AC-18 | Keyframe gate: an image of the wrong size, or one the judge rejects, is regenerated, at most 3 attempts per shot, then exit 1; no video is made before both keyframes pass (v0.2); an open mouth only warns (v0.7) | R7 |
 | AC-19 | `--resume` after a failed gate keeps the finished stages and gives the failed stage new attempts; after the cost cap it continues under a higher cap; nothing is paid twice; on a run that passed it changes nothing (v0.4) | R3, cost |
 | AC-20 | `--fresh` pays for every call again although an identical run is cached; the next identical run replays the fresh one; a crash inside a fresh run costs nothing extra (v0.4) | cost |
 | AC-21 | A judge that fails or answers outside its schema is asked again about the same artifact; with no verdict a hard gate fails without a replacement being generated, and the pronunciation check only warns (v0.4) | R7, cost |
 | AC-22 | The talking model is given the keyframe and the accepted take as an HTTPS link to the same bytes; a take whose link has run out is not taken from the cache and no clip is asked for with it; clips are asked for by quality (v0.5) | R7, cost |
 | AC-23 | The script names a kind of voice and no voice; every take of a run, the one that changes voice included, is in a voice of that kind (v0.6) | R7, R8 |
+| AC-24 | Scene sound: the establishing clip is asked for with sound; the bed is the clip's sound under the first shot and its steadiest stretch, repeated, under the second; the film has no silent stretch; sound with words in it, a clip with no sound, a failed final check and `--no-sound` each give a film without a bed and never a failed run (v0.7) | R2, R5 |
 
 Live criteria need the key and spend money. They run on request, under the
 cost cap.
@@ -623,8 +686,8 @@ which is why AC-L4 stays a person's job.
 
 ## 14. Non-goals
 
-Several characters or lines; languages other than English; music, ambience and
-sound effects; burned-in captions; transitions; a web interface; cloud storage
+Several characters or lines; languages other than English; music, and sound
+other than the scene's own; burned-in captions; transitions; a web interface; cloud storage
 and queues; an approval interface for a human reviewer; lip-sync quality
 scoring; phoneme-level pronunciation checks; external tracing services.
 

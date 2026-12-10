@@ -1,7 +1,8 @@
 /**
  * AC-04. The normalizer and comparison pass a table of cases: punctuation,
  * case, apostrophes, numbers; insertions, deletions, substitutions and
- * contraction changes are detected. SPEC.md, section 7.1.
+ * contraction changes are detected; a recognizer's notes about sounds are
+ * not words. SPEC.md, section 7.1.
  */
 import { describe, expect, it } from "vitest";
 import { loadImplementation } from "../support/implementation.js";
@@ -58,6 +59,40 @@ describe("AC-04 normalizer", () => {
   ])("detects %s", async (_case, reference, transcript) => {
     const { compareVerbatim } = await loadImplementation();
     expect(compareVerbatim(reference, transcript).equal).toBe(false);
+  });
+
+  // What real recognizers wrote around a line spoken over scene sound.
+  it.each([
+    ["a tag in square brackets", "[gentle music] Meet me at midnight"],
+    ["a stage direction between asterisks", "*Sigh* Meet me at midnight."],
+    ["a note in round brackets", "(laughs) Meet me at midnight"],
+    ["music notes", "♪ ♪ Meet me at midnight."],
+    [
+      "a note of several words, after the line",
+      "meet me at midnight [door closes in the distance]",
+    ],
+    ["notes on both sides", "[noise] Meet me at midnight *sigh*"],
+  ])("does not count %s as words", async (_case, transcript) => {
+    const { compareVerbatim } = await loadImplementation();
+    const compared = compareVerbatim("Meet me at midnight", transcript);
+    expect(compared.equal).toBe(true);
+    expect(compared.transcriptTokens).toEqual(["meet", "me", "at", "midnight"]);
+  });
+
+  it.each([
+    ["a word the recognizer made up for a sound", "Bye. Meet me at midnight"],
+    ["the same sound written as plain words", "gentle music meet me at midnight"],
+    ["a sigh written as a word", "Sigh. Meet me at midnight"],
+  ])("still counts %s", async (_case, transcript) => {
+    const { compareVerbatim } = await loadImplementation();
+    expect(compareVerbatim("Meet me at midnight", transcript).equal).toBe(false);
+  });
+
+  it("leaves brackets and asterisks in the line itself alone", async () => {
+    const { compareVerbatim } = await loadImplementation();
+    // The line is never changed: its bracketed words are words that are spoken.
+    expect(compareVerbatim("Stop (please) now", "stop please now").equal).toBe(true);
+    expect(compareVerbatim("Stop (please) now", "stop now").equal).toBe(false);
   });
 
   it("reports the tokens it compared", async () => {

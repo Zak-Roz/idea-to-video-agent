@@ -3,7 +3,7 @@
  * aspect ratio, transcript mismatch. The files are built by the test, each
  * wrong in exactly one way, and handed to the final-file gate directly.
  */
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -114,6 +114,60 @@ describe("AC-10 final-file gate", () => {
     const report = await check(testCase);
     expect(verdictOf(report, gate), JSON.stringify(report.gates, null, 2)).toBe("fail");
     expect(report.passed).toBe(false);
+  });
+
+  it("passes a film with scene sound under it: what a recognizer notes about sound is not a word", async () => {
+    const { runFinalQc } = await loadImplementation();
+    const dir = join(sandbox.root, "with-bed");
+    await mkdir(dir, { recursive: true });
+    const world = createFakeWorld({ models: TEST_MODELS });
+    // Scene sound from the fake video model, long enough for the whole film.
+    const keyframe = join(dir, "keyframe.png");
+    const image = await world.gateway.image.generate({
+      model: TEST_MODELS.keyframes,
+      prompt: "a harbour",
+      aspectRatio: "9:16",
+      attempt: 1,
+    });
+    await writeFile(keyframe, image.image);
+    const clip = await world.gateway.video.generate({
+      kind: "image_to_video",
+      model: TEST_MODELS.establishingClip.primary,
+      imagePath: keyframe,
+      aspectRatio: "9:16",
+      quality: "draft",
+      attempt: 1,
+      prompt: "rain on the harbour",
+      durationSec: 12,
+      sound: true,
+    });
+    const bedPath = join(dir, "bed-source.mp4");
+    await writeFile(bedPath, clip.video);
+    const built = await buildFinalLike({
+      dir,
+      name: "with-bed",
+      take: world.speak(TEXT),
+      establishingSec: 5,
+      bedPath,
+    });
+    const report = QcReportSchema.parse(
+      await runFinalQc({
+        videoPath: built.path,
+        line: LINE,
+        dialogue: built.dialogue,
+        gateway: world.gateway,
+        models: TEST_MODELS,
+        workDir: dir,
+        ffmpegPath: FFMPEG,
+        ffprobePath: FFPROBE,
+      }),
+    );
+    // Both recognizers wrote a note at the very start of the film, where the
+    // bed begins. It is neither an extra word nor where the speech starts.
+    expect(report.gates.filter((gate) => gate.verdict !== "pass")).toEqual([]);
+    expect(report.passed).toBe(true);
+    expect(report.measurements.speechStartSec).toBeCloseTo(5.35, 0);
+    expect(world.count({ capability: "stt", model: TEST_MODELS.recognizerTieBreak })).toBe(0);
   });
 
   it("applies the two-of-three rule to the final sound track", async () => {

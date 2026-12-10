@@ -56,6 +56,7 @@ const EXPECTED_GATES: GateName[] = [
   "final.loudness",
   "final.verbatim",
   "final.speech_interval",
+  "sound.no_speech",
 ];
 
 let test: TestRun;
@@ -112,11 +113,12 @@ describe("AC-14 manifest", () => {
       expect(names.has(gate), `gate ${gate} is missing from the manifest`).toBe(true);
     }
     expect(verdicts(manifest, "speech.truncation")).toEqual(["fail", "pass"]);
-    // The pronunciation check is the only soft one. The lint is left out here:
-    // on a quoted line it can only warn.
+    // The pronunciation check and the scene-sound check are the soft ones.
+    // The lint is left out here: on a quoted line it can only warn.
+    const soft = new Set<GateName>(["speech.pronunciation", "sound.no_speech"]);
     for (const gate of allGates(manifest)) {
       if (gate.gate === "script.lint") continue;
-      expect(gate.hard, gate.gate).toBe(gate.gate !== "speech.pronunciation");
+      expect(gate.hard, gate.gate).toBe(!soft.has(gate.gate));
     }
   });
 

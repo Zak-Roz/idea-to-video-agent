@@ -20,8 +20,8 @@ export type StageName = z.infer<typeof StageNameSchema>;
 
 /**
  * Every gate has a fixed name so that reports, events and tests refer to the
- * same thing. Hard gates block the run; `speech.pronunciation` is the only
- * soft one.
+ * same thing. Hard gates block the run; `speech.pronunciation` and
+ * `sound.no_speech` are the soft ones.
  */
 export const GATE_NAMES = [
   "preflight.environment",
@@ -44,6 +44,8 @@ export const GATE_NAMES = [
   "final.loudness",
   "final.verbatim",
   "final.speech_interval",
+  /** Soft: whether the scene sound could be used under the film. */
+  "sound.no_speech",
 ] as const;
 export const GateNameSchema = z.enum(GATE_NAMES);
 export type GateName = z.infer<typeof GateNameSchema>;
@@ -185,6 +187,10 @@ export const TimelineSchema = z.object({
       }),
     )
     .min(1),
+  /**
+   * The padded take, starting where the dialogue shot starts, and, when the
+   * film has scene sound, `sound/bed.wav` starting at 0.
+   */
   audio: z.array(z.object({ src: z.string().min(1), startSec: z.number().min(0) })),
 });
 export type Timeline = z.infer<typeof TimelineSchema>;
