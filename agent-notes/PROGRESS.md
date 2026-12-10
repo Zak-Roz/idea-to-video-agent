@@ -4,6 +4,23 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 10 (no contract change since session 8)
+
+**Done.** `npm run verify`: 21 of 22, unchanged. The last contract commit is
+still b43a5c6 (v4); `test/fakes/audio.ts`, the AC-06 test and `LIMITS` are as
+in session 8. Re-derived the bound independently: the fake's 80 ms linear decay
+leaves the last 60 ms at RMS 0.75/sqrt(3) of the tone, a drop of at most
+7.3 dB against any RMS reference, under the 9 dB of SPEC 7.1. No code change
+can pass AC-06's first case without departing from SPEC 7.1, so none was made.
+
+**Next.** Unchanged: a person decides AC-06 (see `CONTRACT-ISSUES.md`,
+session 8). After that, the first full live run, starting with the "assumed"
+items in `DECISIONS.md`, session 8.
+
+**What cost time.** Nothing. Check `git log -- test/fakes/audio.ts
+src/contracts/policy.ts test/acceptance/ac-06-truncation.test.ts` first; if the
+last commit is still b43a5c6, AC-06 is still blocked.
+
 ## Session 9 (no contract change since session 8)
 
 **Done.** `npm run verify`: 21 of 22, unchanged. The contract is still v4, so

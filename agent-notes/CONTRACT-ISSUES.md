@@ -48,3 +48,6 @@ instead.
   `tailSilenceSec: 0` the RMS drop over the last 60 ms is bounded by 7.3 dB
   for any RMS reference, so the case cannot pass under SPEC 7.1 without a
   change to the fake, the window or the limit.
+
+- **Update, session 10:** still open; contract v4 unchanged (last contract
+  commit b43a5c6). Same finding, re-derived independently.
