@@ -2,7 +2,7 @@
 
 Written by the runner from the output of `npm run verify`. Do not edit.
 
-**22 of 22 acceptance criteria met.**
+**23 of 23 acceptance criteria met.**
 
 | Step | Result |
 |------|--------|
@@ -38,3 +38,4 @@ Written by the runner from the output of `npm run verify`. Do not edit.
 | AC-20 fresh | pass |  |
 | AC-21 judge without verdict | pass |  |
 | AC-22 provider requests | pass |  |
+| AC-23 voice | pass |  |
