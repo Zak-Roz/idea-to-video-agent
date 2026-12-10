@@ -60,27 +60,7 @@
 
 **Що переписано руками:** в реалізації нічого. Кожна знахідка ставала зміною контракту, і агент виправляв сам. Частину 1 цієї нотатки я писав без AI.
 
-**Експорти чатів.** Транскрипти й промпти всіх сесій агента лежать у `harness-log/sessions/`.
-
-**Design conversation (condensed, not a verbatim export).** The full transcripts of the 20 agent sessions are in `harness-log/sessions/`. The conversation in which the harness was designed ran over three days in Claude Code; this is a summary of its turns, in order.
-
-| # | What I asked | What came out of it |
-|---|--------------|---------------------|
-| 1 | Research the task and the vacancy; what is actually being graded? | The harness, not the amount of code. Questions sent to Holywater: is the line given or written, must it be on camera, which language |
-| 2 | Write the spec and turn every requirement into a test | `SPEC.md`, contract types, fake providers, 18 acceptance criteria written before any implementation |
-| 3 | Design and build the harness | Contract locked by a git tag; a runner that judges only by `npm run verify`; sandboxed sessions; a reviewer from another vendor |
-| 4 | Lock the contract and start the agent | 0 to 18 criteria in one session of 17 minutes |
-| 5 | Why is Claude listed as a contributor, and under the wrong e-mail? | History rewritten; no co-author lines since |
-| 6 | Read all of the agent's code | `--resume` did nothing after a failure; a failed run could not be repeated; a judge failure cost a new clip. Contract v3 |
-| 7 | Here is the API key | One live call of every kind: three requests refused, three limits no real output could meet. Contract v4 |
-| 8 | (agent stalled at 21 of 22) | The agent reported that a test of mine contradicted the spec. Contract v5 |
-| 9 | Run the paid evaluation | Six ideas out of six, 0.51 USD and 4.5 minutes per video |
-| 10 | A man speaks in a woman's voice; the start is silent; can we add music? | Voices in pairs by kind (v6). Four ways to fill the silence built by hand and listened to |
-| 11 | Try the long clip; try a crowded place | Compared on a rainy alley and a noisy cafe |
-| 12 | Take the loop | Scene sound in the pipeline, as decoration that can never fail a run (v7) |
-| 13 | Open the PR; remove local paths, also from history | Logs redacted, branch history rewritten (v9, v10) |
-
-What I decided myself at each step: which findings became criteria, which limits to change after measuring, which sound variant to keep after listening, and when to publish.
+**Експорти чатів.** Транскрипти й промпти всіх сесій агента лежать у `harness-log/sessions/`. Стислий хід розмови, в якій проєктувався харнес (13 кроків: що я просив і що з цього вийшло), лежить у [DESIGN-CONVERSATION.md](DESIGN-CONVERSATION.md).
 
 **Час.** Близько 12 годин моєї роботи за три дні: проєктування контракту й харнеса, читання коду агента, перегляд і прослуховування результатів, рішення щодо кожної зміни контракту. Агент і рев'юер разом відпрацювали 95 хвилин за 20 сесій.
 
@@ -92,5 +72,5 @@ What I decided myself at each step: which findings became criteria, which limits
 - **Звук сцени** є петлею з 1.5 с. По-дорослому: звук, згенерований на все відео.
 - **Паузи до й після репліки** зроблено утриманим кадром. По-дорослому: модель отримує аудіо вже з паузами.
 - **Один шлюз і локальні файли.** По-дорослому: об'єктне сховище й черга задач.
-- **Інтерфейсу для рев'ю людиною немає**, є лише звіт і файли.
+- **Інтерфейс для перегляду** лише локальний, на одну людину (`npm run ui`). По-дорослому: спільний сервіс із чергою рев'ю.
 - **Сталість предметів між сценами** не перевіряється.
