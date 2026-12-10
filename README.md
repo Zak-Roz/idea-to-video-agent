@@ -45,6 +45,15 @@ Every model is reached through OpenRouter with that one key. The model slugs are
 
 The idea is English text of at most 600 characters and one to three sentences. One quoted span (`"…"`, `“…”` or `«…»`) is the line, 1 to 45 words; with no quoted span the script step writes the line; two quoted spans are rejected.
 
+## Samples
+
+Two finished videos, each made by one invocation on 2026-12-10, with the scene's own sound under the film.
+
+| File | The idea | The line | Length | Cost |
+|------|----------|----------|--------|------|
+| `samples/cafe-line-given.mp4` | An exhausted waitress in a crowded, noisy cafe stops at a table during the morning rush and looks straight at a customer. She says "We ran out of oat milk an hour ago, so today you are getting the real thing" | Given in the idea, spoken word for word | 9.5 s | 0.46 USD |
+| `samples/detective-line-written.mp4` | A detective searches a rainy alley at night for a stolen necklace and then finds it in her own coat pocket. | Written by the script step: "Three hours I searched this miserable alley, and it was in my own pocket the whole time." | 9.1 s | 0.46 USD |
+
 ## How it works
 
 | # | Stage | Produces | Gate |
