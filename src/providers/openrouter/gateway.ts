@@ -155,14 +155,23 @@ export function neverSent(error: unknown): boolean {
 }
 
 /**
+ * Error statuses that say a paid request was not taken on: the server timed
+ * out waiting for it (408), refused it for the rate (429) or was not available
+ * to take it (503). Any other 5xx (500, 502, 504, a proxy's 52x) can come
+ * after the provider did the work, so it is not proof that nothing was paid.
+ */
+export function declinedUnprocessed(status: number): boolean {
+  return status === 408 || status === 429 || status === 503;
+}
+
+/**
  * Submits a request that creates a paid job the provider may keep even when
  * its answer is lost (SPEC.md, section 8). Only a failure that shows the job
- * was not created stays a `transport` error for the pipeline to retry: an
- * error status other than a gateway timeout, or a connection that was never
- * made. A request that may have reached the provider (a timed-out request, a
- * connection dropped mid-way, a 504) is a `timeout`: the attempt fails and
- * nothing is submitted again. The API has no idempotency key to make a
- * repeat safe.
+ * was not created stays a `transport` error for the pipeline to retry: a
+ * 408, 429 or 503, or a connection that was never made. A request that may
+ * have reached the provider (a timed-out request, a connection dropped
+ * mid-way, any other 5xx) is a `timeout`: the attempt fails and nothing is
+ * submitted again. The API has no idempotency key to make a repeat safe.
  */
 export async function submitOnce<T>(what: string, call: () => Promise<T>): Promise<T> {
   try {
@@ -170,8 +179,8 @@ export async function submitOnce<T>(what: string, call: () => Promise<T>): Promi
   } catch (error) {
     const mapped = toProviderError(error);
     if (!(mapped instanceof ProviderError) || mapped.kind !== "transport") throw mapped;
-    const answered = mapped.status !== undefined && mapped.status !== 504;
-    if (answered || neverSent(error)) throw mapped;
+    const declined = mapped.status !== undefined && declinedUnprocessed(mapped.status);
+    if (declined || neverSent(error)) throw mapped;
     throw new ProviderError(
       "timeout",
       `${what} may have reached the provider, so it is not sent again: ${mapped.message}`,
@@ -447,12 +456,12 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
         { cause: error },
       );
     }
-    if (response.status === 504) {
+    if (response.status >= 500 && !declinedUnprocessed(response.status)) {
       const failure = await httpError("speech request", response);
       throw new ProviderError(
         "timeout",
         `${failure.message} (the take may have been made, so it is not asked for again)`,
-        { status: 504 },
+        { status: response.status },
       );
     }
     if (!response.ok) throw await httpError("speech request", response);

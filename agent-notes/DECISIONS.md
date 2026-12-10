@@ -364,3 +364,24 @@ assumed. **The next live run should look at the "assumed" items first.**
   gave a murmur no recognizer heard words in). (4, 11)
 - **Mouth question only warns** on any answer other than `yes`; `unsure`
   still fails on face fully visible and roughly frontal. (7.3)
+
+## Session 19 (review of session 17 answered)
+
+- **BLOCKING, ambiguous synchronous requests: already fixed, gap closed.** The
+  LLM, transcription and image calls have gone through `submitOnce` since
+  session 16 (commit 8fc4ef3): a timed-out request or a dropped connection is a
+  `timeout`, sent once. The finding's description (SDK timeout -> retryable
+  `transport` -> `RunContext.paid` retries) is the code before that commit.
+  One gap remained and is now closed: an answered 500, 502 or proxy 52x (e.g.
+  524) still counted as "answered" and was sent again, although such a status
+  can come after the provider did the work. Now only 408, 429 and 503, which
+  say the request was not taken on, and a connection that was never made stay
+  `transport` (`declinedUnprocessed` in `src/providers/openrouter/gateway.ts`);
+  every other 5xx on a paid submission (LLM, STT, image, video, speech) is a
+  `timeout`. SPEC 8, "A paid request is sent once", ranks above the general
+  "5xx are retried" for a request that may have been accepted. Downloads and
+  polls of an existing job still retry on any 5xx. (8, 10)
+- **NOTE, standalone `runFinalQc`: unchanged**, as decided in session 16: the
+  locked `FinalQcInput` has no run directory or cap; the doc comment in
+  `src/index.ts` states it is an inspection entry point with bounded cost.
+  (9, 10)

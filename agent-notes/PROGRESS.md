@@ -4,6 +4,20 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 19 (review of session 17 answered)
+
+**Done.** `npm run verify`: **24 of 24**. BLOCKING finding (ambiguous
+synchronous paid requests) had been fixed in session 16; the remaining gap is
+closed: on any paid submission only 408/429/503 or a never-made connection is
+retried, every other 5xx is a `timeout` (`declinedUnprocessed` in the
+gateway). Unit tests extended (500, 502, 504, 524 for LLM/STT/image/speech).
+NOTE on `runFinalQc` left as documented. Reasons: `DECISIONS.md`, session 19.
+
+**Next.** As session 17: a live run with sound.
+
+**What cost time.** Nothing. Reviewers may cite pre-fix behaviour: check
+`git log` for an earlier answer before rewriting.
+
 ## Session 17 (SPEC v0.7, contract v7: the scene's own sound)
 
 **Done.** `npm run verify`: **24 of 24**, 72 unit tests. Owner brief of

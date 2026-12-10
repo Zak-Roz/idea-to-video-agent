@@ -183,9 +183,12 @@ describe("a speech request whose answer is lost", () => {
     expect((await ask(network))?.kind).toBe("timeout");
   });
 
-  it("is a timeout on a 504, which may come after the take was made", async () => {
-    const network = standInNetwork({ "POST /audio/speech": [json(504, {})] });
-    expect((await ask(network))?.kind).toBe("timeout");
+  it("is a timeout on a 500, 502, 504 or 524, which may come after the take was made", async () => {
+    for (const status of [500, 502, 504, 524]) {
+      const network = standInNetwork({ "POST /audio/speech": [json(status, {})] });
+      expect((await ask(network))?.kind).toBe("timeout");
+      expect(network.count("POST /audio/speech")).toBe(1);
+    }
   });
 
   it("stays a transport error when the connection was never made", async () => {
@@ -303,15 +306,15 @@ describe("a synchronous paid request whose answer is lost", () => {
 
   for (const [route, call] of Object.entries(calls)) {
     it(`${route}: is a timeout, sent once, when the connection dropped or the gateway timed out`, async () => {
-      for (const reply of [lost(), json(504, {})]) {
+      for (const reply of [lost(), json(504, {}), json(500, {}), json(502, {}), json(524, {})]) {
         const network = standInNetwork({ [route]: [reply] });
         expect((await failure(() => call(gatewayOn(network))))?.kind).toBe("timeout");
         expect(network.count(route)).toBe(1);
       }
     });
 
-    it(`${route}: stays a transport error when it never reached the provider or was answered 503`, async () => {
-      for (const reply of [neverMade(), json(503, {})]) {
+    it(`${route}: stays a transport error when it never reached the provider or was declined`, async () => {
+      for (const reply of [neverMade(), json(503, {}), json(429, {}), json(408, {})]) {
         const network = standInNetwork({ [route]: [reply] });
         expect((await failure(() => call(gatewayOn(network))))?.kind).toBe("transport");
       }
