@@ -34,7 +34,7 @@ import type { Tools } from "./media.js";
 import { type Services, type Sleep, withTransportRetries } from "./services.js";
 
 /** Bump when a stage changes what it asks a provider for, so old cache entries stop matching. */
-export const STAGE_VERSION = 1;
+export const STAGE_VERSION = 2;
 
 type EventBody = RunEvent extends infer E
   ? E extends RunEvent

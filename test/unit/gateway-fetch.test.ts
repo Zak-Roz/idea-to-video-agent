@@ -8,28 +8,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ATTEMPTS, ProviderError, type VideoRequest } from "../../src/contracts/index.js";
 import { createOpenRouterGateway } from "../../src/providers/openrouter/gateway.js";
+import { json, standInNetwork } from "./stand-in-network.js";
 
-type Reply = Response | Error;
-
-/** Answers requests by "METHOD path"; each route plays its replies in order, then repeats the last. */
-function standInNetwork(routes: Record<string, Reply[]>) {
-  const seen: string[] = [];
-  const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const request = input instanceof Request ? input : new Request(input, init);
-    const route = `${request.method} ${new URL(request.url).pathname.replace(/^\/api\/v1/, "")}`;
-    const count = seen.filter((r) => r === route).length;
-    seen.push(route);
-    const replies = routes[route];
-    const reply = replies?.[Math.min(count, replies.length - 1)];
-    if (reply === undefined) return new Response("not found", { status: 404 });
-    if (reply instanceof Error) throw reply;
-    return reply.clone();
-  };
-  return { fetcher, count: (route: string) => seen.filter((r) => r === route).length };
-}
-
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const job = (status: string) => ({ id: "job-1", polling_url: "/videos/job-1", status });
 const mp4 = () =>
   new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
@@ -47,7 +27,7 @@ beforeAll(async () => {
   await writeFile(imagePath, new Uint8Array([137, 80, 78, 71]));
   request = {
     kind: "image_to_video",
-    model: "test/video-model",
+    model: "x-ai/grok-imagine-video-1.5-lite",
     imagePath,
     aspectRatio: "9:16",
     quality: "draft",

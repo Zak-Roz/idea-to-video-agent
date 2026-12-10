@@ -1,11 +1,11 @@
 /**
  * The real gateway: every capability through OpenRouter (SPEC.md, section 11).
  *
- * Request and response shapes follow the installed `@openrouter/sdk` types.
- * The behaviour listed in SPEC.md 11 as V1 to V7 (how the audio-driven model
- * takes its audio, word timestamps, where cost is reported, polling) is
- * unverified until a live spike with a key; the points that depend on it are
- * marked "unverified".
+ * Request and response shapes follow the installed `@openrouter/sdk` types,
+ * the API reference, and what the live spike of 2026-12-10 showed (SPEC.md,
+ * section 11). Speech and the generation cost are requested without the SDK,
+ * whose types do not describe the link answer. What was confirmed and what is
+ * assumed is listed in `agent-notes/DECISIONS.md`, session 8.
  *
  * The SDK's own retries are switched off: the pipeline decides about retries
  * of a request, so that a transport error is never retried twice over. Once a
@@ -235,6 +235,10 @@ const SpeechLinkSchema = z.object({
   url: z.string().min(1),
   expires_at: z.union([z.string(), z.number()]).optional(),
   media_type: z.string().optional(),
+});
+
+const GenerationCostSchema = z.object({
+  data: z.object({ total_cost: z.number().min(0) }),
 });
 
 /** What a speech answer's `media_type` means for the file; null for a format the pipeline cannot use. */
@@ -492,16 +496,30 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
     throw new ProviderError("rejected", `more than ${MAX_REDIRECTS} redirects from ${url}`);
   }
 
-  /** `total_cost` of a generation, or null when it cannot be read: the estimate stands in. */
+  /**
+   * `total_cost` of a generation (`GET /generation?id=`), or null when it
+   * cannot be read: the estimate stands in. Read without the SDK's model of
+   * the answer, which requires some forty other fields; only this one is used.
+   */
   async function generationCost(id: string): Promise<number | null> {
     try {
-      const result = await fetchAccepted(
+      const answer = await fetchAccepted(
         `generation ${id}`,
-        () => sdk().generations.getGeneration({ id }),
+        async () => {
+          const response = await fetcher(`${API_BASE}/generation?id=${encodeURIComponent(id)}`, {
+            method: "GET",
+            headers: { Authorization: `Bearer ${apiKey()}`, Accept: "application/json" },
+          });
+          // The record may not exist yet just after the call: a 404 is asked again.
+          if (response.status === 404) {
+            throw new ProviderError("transport", "generation not recorded yet");
+          }
+          if (!response.ok) throw await httpError("generation", response);
+          return GenerationCostSchema.parse(await response.json());
+        },
         sleep,
       );
-      const cost = result.data.totalCost;
-      return Number.isFinite(cost) && cost >= 0 ? cost : null;
+      return answer.data.total_cost;
     } catch {
       return null;
     }
@@ -521,10 +539,11 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
         },
       }),
     );
-    // Unverified (V4): word timestamps in both recognizers' responses.
+    // Whisper puts a space before every word (SPEC.md, section 11).
     const words = (result.words ?? [])
       .filter((word) => word.type === undefined || word.type === "word")
-      .map((word) => ({ text: word.word, startSec: word.start, endSec: word.end }));
+      .map((word) => ({ text: word.word.trim(), startSec: word.start, endSec: word.end }))
+      .filter((word) => word.text !== "");
     return { text: result.text, words, costUsd: result.usage?.cost ?? null };
   }
 
@@ -618,7 +637,6 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
       sdk().videoGeneration.generate({ videoGenerationRequest: body as never }),
     );
 
-    // Unverified (V7): polling cadence and result retention.
     const deadline = Date.now() + videoTimeoutMs;
     let status = job;
     while (status.status !== "completed") {

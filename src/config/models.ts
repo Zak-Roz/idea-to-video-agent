@@ -1,6 +1,6 @@
 /**
  * Model slugs by role: the single place they live (SPEC.md, section 11).
- * Voices and some slugs are unverified until the live spike (V1 to V7).
+ * Voices are named as the speech model's catalog entry names them (SPEC.md, section 11).
  */
 import type { ModelConfig } from "../contracts/index.js";
 
@@ -8,7 +8,7 @@ export const DEFAULT_MODELS: ModelConfig = {
   script: "anthropic/claude-sonnet-5.5",
   judge: "google/gemini-3.5-flash",
   speech: "elevenlabs/eleven-v3",
-  voices: ["Rachel", "Adam"],
+  voices: ["sarah", "george"],
   recognizers: ["elevenlabs/scribe-v2", "openai/whisper-large-v3"],
   recognizerTieBreak: "assemblyai/universal-3-6-pro",
   keyframes: "google/gemini-nano-banana-2.1",
