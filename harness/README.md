@@ -11,7 +11,7 @@ AGENT_CMD=claude npm run agent:build
 
 ```text
 person      writes SPEC.md, the contract types, the fake providers and the
-            acceptance tests; reviews them; locks them with a git tag (contract-v7 now)
+            acceptance tests; reviews them; locks them with a git tag (contract-v8 now)
                |
 runner      preflight: clean tree, tag present, protected files match the tag
                |
@@ -173,6 +173,14 @@ lists every session.
   than letting the agent edit the test. It happened once: AC-15 could not pass
   inside the session sandbox, the agent reported it, and contract v2 fixed the
   test.
+- The reviewer is a subscription like any other and can run out. On 2026-12-10
+  Codex hit its usage limit a few seconds into a review. The runner then read
+  the review file left by the previous run, took its verdict for the new one,
+  and started a fix session on findings about code that had since changed. The
+  agent noticed and said so in its notes. Contract v8 removes the old review
+  before asking for a new one, so a reviewer that stops is "could not run" and
+  nothing else. The implementation of that day's last change (scene sound) has
+  not been read by another vendor's model.
 - A green gate is not a finished product. The first implementation met every
   criterion while its resume command did nothing after a failed gate, because
   no criterion asked. Reading the code found that; the gate could not.
