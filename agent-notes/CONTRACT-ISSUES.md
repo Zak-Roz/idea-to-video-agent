@@ -21,3 +21,25 @@ instead.
 
 - **Update, session 5:** the AC-15 command-line case now passes inside the
   session sandbox too (contract v2 fixed the test). Nothing open.
+
+- **Session 8: `test/acceptance/ac-06-truncation.test.ts`, first case ("accepts
+  a complete take with next to no silence after its last word", scenario
+  `takes: { rest: { tailSilenceSec: 0 } }`) contradicts SPEC 7.1 and the
+  limits.** SPEC 7.1: "The last 60 ms of the raw take are at least 9 dB quieter
+  (RMS) than the take as a whole" (`LIMITS.truncationWindowSec = 0.06`,
+  `truncationMinDropDb = 9`). The fake ends a take with a linear 80 ms decay
+  (`DECAY_SEC` in `test/fakes/audio.ts`). With no silence after it, the last
+  60 ms are the last three quarters of that decay, whose RMS is
+  0.75/sqrt(3) = 0.43 of full level: a drop of 7.3 dB. Measured with the
+  contract's own helper `endDropDb` in `test/support/media.ts`: **7.07 dB** for
+  `tailSilenceSec: 0`, 16.2 dB for the default 0.03 s, -0.09 dB for `cutOff`.
+  So the take the test calls complete fails the gate as SPEC defines it, and the
+  pipeline makes three takes and exits 1. The other two AC-06 cases and
+  `fakes.test.ts` (which uses the default 0.03 s tail) agree with the SPEC.
+  The agent implemented SPEC 7.1 as written (`endDropDb` in `src/core/media.ts`,
+  the same measure as the test helper) and did not tune the measure to this
+  scenario. Possible fixes, for a person to choose: a longer decay in the fake
+  (about 120 ms or more puts the 60 ms window under -9 dB), a shorter window, or
+  a lower limit (the spike measured complete takes at 11 to 74 dB and cut takes
+  under 8 dB, so 7 dB would sit inside the gap no longer). AC-06 stays unmet
+  until then; every other criterion passes.

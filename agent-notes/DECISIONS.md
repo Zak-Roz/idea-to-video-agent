@@ -167,3 +167,93 @@ each: the choice, the reason, the section of `SPEC.md` it concerns.
   is marked `source: "estimated"`, so the manifest never passes a guess off as
   reported; and the constants are deliberately high, so the cost cap errs
   toward stopping early. Replacing them is the first item of the live spike. (10, 11)
+
+## Session 8 (SPEC v0.5, owner brief after the live spike)
+
+Pipeline:
+
+- **Truncation** is SPEC 7.1 to the letter: ffmpeg decodes the raw take to
+  16 kHz mono s16le, the RMS of the last 60 ms is compared with the RMS of the
+  whole take (`endDropDb`, `src/core/media.ts`). No new dependency. It runs
+  after the verbatim gate, as before, so the gate order in the manifest is
+  unchanged. See CONTRACT-ISSUES for the AC-06 conflict.
+- **The talking clip is driven by the raw take** (`audioPath` = the raw take,
+  `audioUrl` = its link, `durationSec` = its length). Its speech interval for
+  the freeze and lip checks starts at 0 s of the clip. Its duration gate is
+  "at least the raw take minus 0.25 s".
+- **Assembly** pads the talking clip with `tpad` (clone mode): its first frame
+  for `LIMITS.leadInSec`, its last frame up to the end of the padded take. The
+  dialogue shot is exactly the padded take, rounded to a frame. The timeline
+  schema has no field for the hold; `renderTimeline` takes it as an argument.
+- **The clip's picture** is read with the stream specifier `V` (`0:V:0`,
+  `[n:V:0]`): video streams that are not attached pictures, wherever they sit.
+  `probe` picks the first video stream without `disposition.attached_pic`.
+- **A take's link.** The cache does not replay a take whose link runs out
+  within `LIMITS.linkSafetyMarginSec` (`reusable` in `RunContext.paid`; the call
+  is made again and the entry replaced). Before every talking-clip request,
+  cached or not, the shots stage checks the link; if it is too old the run ends
+  with exit 1, gate null, a message naming the link, and **no resume command**
+  (`Outcome.resumable = false`): SPEC 8 says such a run cannot be resumed.
+- **Speech voices**: in every set of three attempts the third uses the
+  alternate voice (`voiceFor`), so a resumed run gets 2 + 1 again.
+- **File names** follow the bytes: `take-<n>.<format>` (mp3 from the real
+  model), keyframes `<shotId>-<n>.<format>` (`jpeg` or `png`; the gateway
+  decides by the JPEG magic bytes, since the model answers JPEG when asked for
+  PNG).
+- `STAGE_VERSION` is 2: the requests changed, old cache entries must not match.
+
+Gateway, owner points 1 to 5: what the documentation confirmed and what is
+assumed. **The next live run should look at the "assumed" items first.**
+
+1. **Speech.** Confirmed in the API reference (`tts/create-speech.md`):
+   `output_delivery: "url"` makes the answer `application/json` with `url`,
+   `expires_at`, `media_type`; `response_format` `mp3`; without a signed URL
+   (ZDR, no workspace, storage failure) untimed requests fall back to raw audio
+   bytes. The SDK sends `Accept: audio/*` and models only the byte stream, so
+   the request is a plain `fetch` with the key (`synthesize`). Confirmed in the
+   public speech catalog: `sarah` and `george` are listed voices of
+   `elevenlabs/eleven-v3`, formats `mp3` and `pcm`. The redirect is followed by
+   hand (`redirect: "manual"`, up to 3 hops) and the last address is
+   `remoteUrl`; no key is sent to the storage host. An answer that is not JSON
+   with a `url` is `rejected` (paid but not a take: no cost entry is written for
+   it). **Assumed:** the format of `expires_at` is not documented: an ISO
+   string, Unix seconds and Unix milliseconds are all read; if it is missing,
+   now + 23 h. A `media_type` other than mpeg/mp3/wav is refused. The cost is
+   `data.total_cost` of `GET /generation?id=<X-Generation-Id>`, read with a
+   plain request (the SDK's model of that answer requires about forty fields);
+   a 404 is asked again (the record may lag), and if it cannot be read the
+   estimate stands. **Not documented anywhere I found:** whether the
+   generation record of a speech call exists at once.
+2. **Talking clip.** Confirmed in the API reference (`submit-a-video-...`):
+   `input_references` takes `image_url` and `audio_url` parts. The body is
+   `model`, `input_references` [keyframe as data URL, take link], `prompt`,
+   `resolution`, and `aspect_ratio` only when the catalog lists aspect ratios:
+   `heygen/avatar-iv` lists them, `heygen/heygen-avatar-6-turbo` does not
+   (catalog, 2026-12-10). No `frame_images`, no `duration`. **Assumed:** that
+   the talking models accept the `prompt` field (the spike's request is not
+   recorded in the repo); if one refuses it, drop it for that model.
+3. **Resolution.** Confirmed in the video catalog: avatar-iv `720p, 1080p`;
+   avatar-6-turbo `1080p, 2K`; grok-imagine-1.5-lite `480p, 720p, 1080p`;
+   wan-3.0 `480p, 720p, 1080p`. So draft/final is 720p/720p, 1080p/1080p,
+   480p/720p, 480p/720p (unit-tested). The API's own `quality` field is a
+   different thing (`low`/`high` for models with `supported_qualities`) and is
+   not sent. The catalog is read once per gateway on the first video request
+   (or at preflight); unreachable is `transport`, a model missing from it is
+   `rejected`.
+4. **Preflight voices.** Confirmed: the speech catalog lists voices under
+   `output_modalities[].supported_parameters.voice` with `type: "enum"` and
+   `values`. A voice not listed is `unknown_voice`. If the entry lists no voices
+   (`type: "unknown"`), nothing is reported, since the API reference says some
+   providers accept unlisted voice ids.
+5. **Estimates.** Confirmed from the catalogs of 2026-12-10: only the video
+   catalog has price lists (`pricing_skus`), with model-specific keys:
+   `duration_seconds` (avatar-iv, USD), `duration_seconds_1080p` /
+   `duration_seconds_2k` (avatar-6-turbo), `cents_per_video_output_second_480p`
+   + `cents_per_image_input` (grok, cents), `duration_seconds_480p` (wan). A
+   per-second key naming the chosen resolution wins, else one naming none; keys
+   starting `cents` are divided by 100; image-input keys are added once. The
+   speech, image and transcription catalogs carry no price; the chat catalog
+   prices tokens, which are not known before a call. Those use SPEC 11's table,
+   at the top of each range (`FALLBACK_USD`, `catalog.ts`). Before the video
+   catalog has been read (a resumed run skips preflight) the table is used
+   too. **Assumed:** that billing seconds round up (`ceil`) for the estimate.

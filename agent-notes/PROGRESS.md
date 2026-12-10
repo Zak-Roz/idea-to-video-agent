@@ -4,6 +4,42 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 8 (SPEC v0.5, contract v4, owner brief after the live spike)
+
+**Done.** `npm run verify`: everything green except AC-06, **21 of 22**.
+AC-06's first case contradicts SPEC 7.1 as the fakes render it (7.07 dB where
+9 dB is required, measured with the contract's own helper); written up in
+`CONTRACT-ISSUES.md`, session 8. Do not tune the measure to that scenario; a
+person has to change the fake, the window or the limit.
+
+- Pipeline: truncation by end level (`endDropDb`); the talking clip driven by
+  the raw take and its link; holds at assembly (`tpad`); `0:V:0` everywhere so
+  a thumbnail stream is never read as the clip; the cache refuses takes whose
+  link runs out; the shots stage checks the link before every talking request
+  and stops without a resume command; voices 2 + 1 in every set; file names by
+  format; `unknown_voice` message; voices `sarah`, `george`.
+- Gateway (owner points 1 to 5): speech by plain `fetch` with
+  `output_delivery: "url"`, manual redirect, `remoteUrl` = final address, cost
+  from `GET /generation`; talking/silent bodies; resolution from the catalog
+  (`catalog.ts`); preflight voices; estimates from `pricing_skus`, else SPEC 11's
+  table. What is confirmed and what is assumed: `DECISIONS.md`, session 8.
+- Unit tests: `test/unit/gateway-requests.test.ts` (all of the owner's list)
+  on `test/unit/stand-in-network.ts`, which also serves trimmed copies of the
+  real public catalogs (`test/unit/fixtures/`, fetched 2026-12-10, free and
+  unauthenticated). `gateway-fetch.test.ts` now uses the shared helper.
+
+**Next.** A person decides AC-06 (see CONTRACT-ISSUES). Then the first full
+live run; check the "assumed" items in DECISIONS session 8 first (format of
+`expires_at`, whether talking models take `prompt`, whether the speech
+generation record is there at once). Left alone as asked: heteronyms, years.
+
+**What cost time.** Little. The SDK's `getVideoContent` refuses a reply without
+a `video/*` content type, so stand-in replies need one. The SDK validates the
+`/generation` answer strictly (about forty required fields), which is why the
+cost is read with a plain request. The public catalogs at
+`https://openrouter.ai/api/v1/{videos/models,audio/speech/models,...}` are
+reachable from the sandbox and cost nothing; use them instead of guessing.
+
 ## Session 7 (review of session 6 answered)
 
 **Done.** `npm run verify` passes, 21 of 21.
