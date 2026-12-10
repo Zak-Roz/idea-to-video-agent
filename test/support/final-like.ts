@@ -24,6 +24,12 @@ export interface FinalLikeOptions {
   landscape?: boolean;
   /** Integrated loudness to aim for. Default: the target of the final gate. */
   targetLufs?: number;
+  /**
+   * A sound file to lay under the whole film as a bed of scene sound, at the
+   * level SPEC.md, section 4, gives it. It has to be at least as long as the
+   * film.
+   */
+  bedPath?: string;
 }
 
 export interface FinalLike {
@@ -62,6 +68,35 @@ export async function buildFinalLike(options: FinalLikeOptions): Promise<FinalLi
   const measured = await measureLoudness(trackPath);
   const gainDb = (options.targetLufs ?? LIMITS.targetLufs) - measured.integratedLufs;
 
+  // The speech is brought to the target first and the bed is laid under it,
+  // far enough below not to move the film's loudness.
+  let soundPath = trackPath;
+  let soundFilter = `volume=${gainDb.toFixed(2)}dB`;
+  if (options.bedPath !== undefined) {
+    const bedGainDb =
+      LIMITS.sceneSoundLufs - (await measureLoudness(options.bedPath)).integratedLufs;
+    soundPath = join(options.dir, `${options.name}.mix.wav`);
+    await runOrThrow(FFMPEG, [
+      "-v",
+      "error",
+      "-y",
+      "-i",
+      trackPath,
+      "-i",
+      options.bedPath,
+      "-filter_complex",
+      `[0:a]volume=${gainDb.toFixed(2)}dB[s];` +
+        `[1:a]aresample=48000,volume=${bedGainDb.toFixed(2)}dB,atrim=0:${totalSec.toFixed(3)}[b];` +
+        "[s][b]amix=inputs=2:normalize=0[a]",
+      "-map",
+      "[a]",
+      "-ac",
+      "2",
+      soundPath,
+    ]);
+    soundFilter = "anull";
+  }
+
   const size = options.landscape === true ? "1280x720" : "720x1280";
   const out = join(options.dir, `${options.name}.mp4`);
   const args = [
@@ -76,8 +111,8 @@ export async function buildFinalLike(options: FinalLikeOptions): Promise<FinalLi
   if (options.noAudio === true) {
     args.push("-an");
   } else {
-    args.push("-i", trackPath, "-map", "0:v:0", "-map", "1:a:0");
-    args.push("-af", `volume=${gainDb.toFixed(2)}dB`, "-c:a", "aac", "-b:a", "160k");
+    args.push("-i", soundPath, "-map", "0:v:0", "-map", "1:a:0");
+    args.push("-af", soundFilter, "-c:a", "aac", "-b:a", "160k");
   }
   args.push("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p");
   args.push("-t", totalSec.toFixed(3), "-movflags", "+faststart", out);

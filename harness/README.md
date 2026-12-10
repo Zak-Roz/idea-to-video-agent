@@ -11,7 +11,7 @@ AGENT_CMD=claude npm run agent:build
 
 ```text
 person      writes SPEC.md, the contract types, the fake providers and the
-            acceptance tests; reviews them; locks them with a git tag (contract-v6 now)
+            acceptance tests; reviews them; locks them with a git tag (contract-v7 now)
                |
 runner      preflight: clean tree, tag present, protected files match the tag
                |
@@ -121,6 +121,13 @@ every gate; in one a man spoke in a woman's voice, because the rule for a
 rejected take was "use the other voice" and there were only two. The script
 model now names a kind of voice instead of a voice, the configuration has a
 pair of voices for each kind, and AC-23 replays the case that went wrong.
+
+Contract v7 came from the same person listening. The first shot was silent;
+four ways to fill it were built by hand from live output for a few cents each,
+listened to, and one was chosen: the scene's own sound, looped under the
+second shot. Before the tag, a reference bed was built by the rules of the
+spec from the fakes' output and every new assertion was checked against it
+with numbers, which is the step whose absence cost three idle sessions in v4.
 
 ## What was checked, and how
 

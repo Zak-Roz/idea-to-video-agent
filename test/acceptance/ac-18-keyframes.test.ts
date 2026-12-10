@@ -57,10 +57,28 @@ describe("AC-18 keyframe gate", () => {
     ).toBe(2);
   });
 
+  it("only warns when the mouth is not closed", async () => {
+    const test = await startTestRun(sandbox, {
+      dialogueKeyframeJudge: {
+        rest: { mouthClosed: "no", notes: "the lips are slightly parted in a smile" },
+      },
+    });
+    const result = await test.run({ idea: QUOTED_IDEA });
+    expect(result.exitCode, result.message).toBe(EXIT.ok);
+
+    // The portrait is kept: one image per shot, and the answer is on record.
+    expect(test.world.count({ capability: "image" })).toBe(2);
+    expect(test.world.count({ task: "dialogue_keyframe_judge" })).toBe(1);
+    expect(verdicts(result.manifest, "keyframe.judge").sort()).toEqual(["pass", "warn"]);
+  });
+
   it("regenerates the dialogue keyframe when the judge says no, or is unsure about the face", async () => {
     const test = await startTestRun(sandbox, {
       dialogueKeyframeJudge: {
-        calls: [{ mouthClosed: "no", notes: "mouth is open" }, { faceRoughlyFrontal: "unsure" }],
+        calls: [
+          { faceFullyVisible: "no", notes: "a hand covers the mouth" },
+          { faceRoughlyFrontal: "unsure" },
+        ],
       },
     });
     const result = await test.run({ idea: QUOTED_IDEA });

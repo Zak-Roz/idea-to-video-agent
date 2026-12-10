@@ -48,6 +48,11 @@ export interface RunRequest {
   /** Defaults to "draft". */
   quality?: "draft" | "final";
   /**
+   * Put the scene's own sound under the film (SPEC.md, section 4). Defaults
+   * to true; false is `--no-sound`.
+   */
+  sceneSound?: boolean;
+  /**
    * Read from the artifact cache only what this run wrote itself, so that
    * every call is made again (SPEC.md, section 9). For a new run only: with
    * `resumeRunId` the request is invalid.

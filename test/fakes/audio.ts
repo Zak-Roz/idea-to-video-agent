@@ -99,17 +99,94 @@ export interface SpeechSegment {
 
 export interface AudioAnalysis {
   durationSec: number;
+  /** Stretches of sound in the band where the fake voice lives. */
   segments: SpeechSegment[];
+  /**
+   * Stretches with sound below that band and no voice over it: a bed of
+   * scene sound, a rumble. A real recognizer hears through such sound and at
+   * most notes that it is there.
+   */
+  background: { startSec: number; endSec: number }[];
 }
 
 const WINDOW_SEC = 0.01;
 const ACTIVE_RMS = 0.01 * 32768;
+/** Quieter than any voice, louder than digital silence. */
+const BACKGROUND_RMS = 0.002 * 32768;
 const MERGE_GAP_SEC = 0.2;
 const MIN_SEGMENT_SEC = 0.05;
+const MIN_BACKGROUND_SEC = 0.3;
+/** The fake voice is a tone of 340 Hz or more; scene sound in the fakes stays under 110 Hz. */
+const VOICE_BAND_HZ = 250;
+
+/** A fourth-order Butterworth high-pass: two biquads in a row. */
+function highPass(samples: Int16Array, cutoffHz: number): Float32Array {
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i += 1) out[i] = samples[i] ?? 0;
+  const w0 = (2 * Math.PI * cutoffHz) / SAMPLE_RATE;
+  for (const q of [0.5412, 1.3066]) {
+    const alpha = Math.sin(w0) / (2 * q);
+    const cos = Math.cos(w0);
+    const a0 = 1 + alpha;
+    const b0 = (1 + cos) / 2 / a0;
+    const b1 = -(1 + cos) / a0;
+    const b2 = (1 + cos) / 2 / a0;
+    const a1 = (-2 * cos) / a0;
+    const a2 = (1 - alpha) / a0;
+    let x1 = 0;
+    let x2 = 0;
+    let y1 = 0;
+    let y2 = 0;
+    for (let i = 0; i < out.length; i += 1) {
+      const x0 = out[i] ?? 0;
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1;
+      x1 = x0;
+      y2 = y1;
+      y1 = y0;
+      out[i] = y0;
+    }
+  }
+  return out;
+}
+
+function windowRms(samples: ArrayLike<number>, from: number, length: number): number {
+  let sum = 0;
+  for (let i = from; i < from + length; i += 1) {
+    const sample = samples[i] ?? 0;
+    sum += sample * sample;
+  }
+  return Math.sqrt(sum / length);
+}
+
+/** Runs of `true`, with runs closer than `MERGE_GAP_SEC` joined, as window indices. */
+function runs(flags: boolean[]): { start: number; end: number }[] {
+  const raw: { start: number; end: number }[] = [];
+  let open: number | null = null;
+  for (let w = 0; w <= flags.length; w += 1) {
+    const on = w < flags.length && flags[w] === true;
+    if (on && open === null) open = w;
+    if (!on && open !== null) {
+      raw.push({ start: open, end: w });
+      open = null;
+    }
+  }
+  const merged: { start: number; end: number }[] = [];
+  for (const run of raw) {
+    const last = merged.at(-1);
+    if (last && (run.start - last.end) * WINDOW_SEC <= MERGE_GAP_SEC) last.end = run.end;
+    else merged.push({ ...run });
+  }
+  return merged;
+}
 
 /**
  * Decodes the first audio stream of any media file and finds the stretches of
  * sound in it. A file with no audio stream has no segments.
+ *
+ * The voice is looked for above `VOICE_BAND_HZ` only, so that a quiet bed of
+ * low sound under it changes neither what is heard nor when: a real
+ * recognizer hears a line through rain, and so must this one.
  */
 export async function analyzeAudio(path: string, ffmpegPath: string): Promise<AudioAnalysis> {
   const decoded = await run(ffmpegPath, [
@@ -128,56 +205,34 @@ export async function analyzeAudio(path: string, ffmpegPath: string): Promise<Au
     "-",
   ]);
   if (decoded.code !== 0 || decoded.stdout.length < 2) {
-    return { durationSec: 0, segments: [] };
+    return { durationSec: 0, segments: [], background: [] };
   }
   const pcm = new Int16Array(
     decoded.stdout.buffer,
     decoded.stdout.byteOffset,
     Math.floor(decoded.stdout.length / 2),
   );
+  const voice = highPass(pcm, VOICE_BAND_HZ);
   const window = Math.round(WINDOW_SEC * SAMPLE_RATE);
   const windows = Math.floor(pcm.length / window);
 
   const active: boolean[] = [];
+  const quietSound: boolean[] = [];
   for (let w = 0; w < windows; w += 1) {
-    let sum = 0;
-    for (let i = w * window; i < (w + 1) * window; i += 1) {
-      const sample = pcm[i] ?? 0;
-      sum += sample * sample;
-    }
-    active.push(Math.sqrt(sum / window) > ACTIVE_RMS);
-  }
-
-  const raw: { start: number; end: number }[] = [];
-  let open: number | null = null;
-  for (let w = 0; w <= windows; w += 1) {
-    const isActive = w < windows && active[w] === true;
-    if (isActive && open === null) open = w;
-    if (!isActive && open !== null) {
-      raw.push({ start: open, end: w });
-      open = null;
-    }
-  }
-
-  const merged: { start: number; end: number }[] = [];
-  for (const segment of raw) {
-    const last = merged.at(-1);
-    if (last && (segment.start - last.end) * WINDOW_SEC <= MERGE_GAP_SEC) {
-      last.end = segment.end;
-    } else {
-      merged.push({ ...segment });
-    }
+    const voiced = windowRms(voice, w * window, window) > ACTIVE_RMS;
+    active.push(voiced);
+    quietSound.push(!voiced && windowRms(pcm, w * window, window) > BACKGROUND_RMS);
   }
 
   const segments: SpeechSegment[] = [];
-  for (const segment of merged) {
+  for (const segment of runs(active)) {
     const startSec = segment.start * WINDOW_SEC;
     const endSec = segment.end * WINDOW_SEC;
     if (endSec - startSec < MIN_SEGMENT_SEC) continue;
     let crossings = 0;
     let previous = 0;
     for (let i = segment.start * window; i < segment.end * window; i += 1) {
-      const sample = pcm[i] ?? 0;
+      const sample = voice[i] ?? 0;
       if (sample === 0) continue;
       const sign = sample > 0 ? 1 : -1;
       if (previous !== 0 && sign !== previous) crossings += 1;
@@ -187,5 +242,17 @@ export async function analyzeAudio(path: string, ffmpegPath: string): Promise<Au
     segments.push({ startSec, endSec, frequencyHz, take: takeFromFrequency(frequencyHz) });
   }
 
-  return { durationSec: pcm.length / SAMPLE_RATE, segments };
+  // Sound under a voice is not background of its own: a take's own decay
+  // would otherwise count as a second sound.
+  const voiced = (sec: number): boolean =>
+    segments.some((segment) => sec >= segment.startSec - 0.25 && sec <= segment.endSec + 0.25);
+  const background = runs(quietSound)
+    .map((run) => ({ startSec: run.start * WINDOW_SEC, endSec: run.end * WINDOW_SEC }))
+    .filter(
+      (stretch) =>
+        stretch.endSec - stretch.startSec >= MIN_BACKGROUND_SEC &&
+        !(voiced(stretch.startSec) && voiced(stretch.endSec)),
+    );
+
+  return { durationSec: pcm.length / SAMPLE_RATE, segments, background };
 }

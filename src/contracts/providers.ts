@@ -165,11 +165,16 @@ export interface AudioDrivenVideoRequest extends VideoRequestBase {
   prompt?: string;
 }
 
-/** A silent clip animated from the keyframe. */
+/** A clip animated from the keyframe, with nobody speaking in it. */
 export interface ImageToVideoRequest extends VideoRequestBase {
   kind: "image_to_video";
   prompt: string;
   durationSec: number;
+  /**
+   * Ask the model for the natural sound of the scene along with the picture.
+   * A model may still return a file with no sound, or with voices in it.
+   */
+  sound: boolean;
 }
 
 export type VideoRequest = AudioDrivenVideoRequest | ImageToVideoRequest;

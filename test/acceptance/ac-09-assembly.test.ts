@@ -91,11 +91,15 @@ describe("AC-09 the assembled file", () => {
     const end = (dialogue?.startSec ?? 0) + (dialogue?.durationSec ?? 0);
     expect(Math.abs(end - info.durationSec)).toBeLessThan(0.15);
 
-    expect(timeline.audio).toHaveLength(1);
-    expect(timeline.audio[0]?.startSec).toBeCloseTo(dialogue?.startSec ?? -1, 1);
+    // The padded take where the dialogue shot starts, and the scene sound from the start.
+    expect(timeline.audio).toHaveLength(2);
+    const take = timeline.audio.find((entry) => entry.src.endsWith(".padded.wav"));
+    expect(take?.startSec).toBeCloseTo(dialogue?.startSec ?? -1, 1);
+    const bed = timeline.audio.find((entry) => entry.src === "sound/bed.wav");
+    expect(bed?.startSec).toBe(0);
   });
 
-  it("has the speech where the dialogue shot is, and silence before it", async () => {
+  it("has the speech where the dialogue shot is, and no other voice anywhere", async () => {
     const timeline = await readRunFile(result.runDir, "timeline.json", TimelineSchema);
     const dialogue = timeline.clips[1];
     const dialogueStart = dialogue?.startSec ?? 0;

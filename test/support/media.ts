@@ -218,6 +218,44 @@ export async function endDropDb(path: string, windowSec: number): Promise<number
   return level(0) - level(Math.max(0, pcm.length - Math.round(windowSec * rate)));
 }
 
+/**
+ * The level of a sound file window by window, in dBFS (RMS), from its start.
+ * -120 stands for digital silence. A file with no audio stream has no windows.
+ */
+export async function levelsDb(path: string, windowSec: number): Promise<number[]> {
+  const rate = 16_000;
+  const decoded = await run(FFMPEG, [
+    "-v",
+    "error",
+    "-i",
+    path,
+    "-map",
+    "0:a:0",
+    "-ac",
+    "1",
+    "-ar",
+    String(rate),
+    "-f",
+    "s16le",
+    "-",
+  ]);
+  if (decoded.code !== 0) return [];
+  const pcm = new Int16Array(
+    decoded.stdout.buffer,
+    decoded.stdout.byteOffset,
+    Math.floor(decoded.stdout.length / 2),
+  );
+  const size = Math.round(windowSec * rate);
+  const levels: number[] = [];
+  for (let from = 0; from + size <= pcm.length; from += size) {
+    let sum = 0;
+    for (let i = from; i < from + size; i += 1) sum += (pcm[i] ?? 0) ** 2;
+    const rms = Math.sqrt(sum / size) / 32768;
+    levels.push(rms > 0 ? Math.max(-120, 20 * Math.log10(rms)) : -120);
+  }
+  return levels;
+}
+
 export interface Interval {
   startSec: number;
   endSec: number;

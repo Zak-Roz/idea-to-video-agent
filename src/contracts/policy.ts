@@ -73,6 +73,19 @@ export const LIMITS = {
 
   /** A take's link counts as run out this long before it really does. */
   linkSafetyMarginSec: 900,
+
+  /**
+   * Scene sound (SPEC.md, section 4). The bed is this loud under the
+   * establishing shot and `sceneSoundUnderSpeechDb` lower under the dialogue
+   * shot, where it is the steadiest `sceneSoundLoopSec` of the clip's sound,
+   * repeated with crossfades of `sceneSoundCrossfadeSec`.
+   */
+  sceneSoundLufs: -35,
+  sceneSoundUnderSpeechDb: -3.5,
+  sceneSoundLoopSec: 1.5,
+  sceneSoundCrossfadeSec: 0.3,
+  sceneSoundFadeInSec: 0.5,
+  sceneSoundFadeOutSec: 0.8,
 } as const;
 
 export const ATTEMPTS = {
