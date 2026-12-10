@@ -90,7 +90,7 @@ Each contract version records what forced it:
 | v6 | A person watching the videos | A man spoke in a woman's voice; the script now names a kind of voice |
 | v7 | A person listening | The first shot was silent; it now carries the scene's own sound |
 | v8 | Using the runner | A review left over from an earlier run could be read as a new one; the runner now removes it first |
-| v9 | Publishing the log | Session settings are stored with machine paths removed |
+| v9, v10 | Publishing the log | Stored logs no longer name the machine's paths or its account |
 
 Where to look: `harness/README.md` (how the harness works and what was checked), `harness-log/REPORT.md` and `harness-log/LOG.md` (what the runner recorded: 20 sessions, 95 minutes), `harness-log/sessions/` (the transcript and prompt of every session and the gate's output after it), `agent-notes/` (the agent's own progress, decisions and contract issues).
 
