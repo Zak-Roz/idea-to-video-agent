@@ -1,37 +1,23 @@
-## Cache replacement can lose a paid response
+## Input sentence limit is not enforced — BLOCKING
 
-**BLOCKING**  
-File: [src/core/cache.ts](<repo>/src/core/cache.ts:47)  
-Violates: `SPEC.md` sections 8 and 9 (“a paid request is sent once”; a crash/resume must not pay again).
+File: `src/core/text.ts:31`  
+Violates: SPEC.md §2, R1 (“Input is an idea of 1 to 3 sentences”).
 
-`put()` deletes the existing cache entry before renaming the staged replacement. A crash between `rm(entryDir)` and `rename(staging, entryDir)` loses the newly paid response. This is especially reachable for `--fresh`, which deliberately replaces an existing entry; resuming then misses the cache and repeats the paid call.
+`parseIdea` checks emptiness, length, script, and quoted-line rules, but accepts any number of sentences. An idea containing four or more sentences proceeds into paid stages.
 
-Use an atomic, recoverable cache update (for example, versioned entries plus an atomic pointer/journal) so either the old valid entry or the new valid entry remains after interruption.
+Expected: reject ideas outside the 1–3 sentence range as invalid input (exit 2) before provider calls.
 
-## Video submission may be repeated after provider acceptance
+## Ambiguous speech submissions can be charged repeatedly — BLOCKING
 
-**BLOCKING**  
-File: [src/providers/openrouter/gateway.ts](<repo>/src/providers/openrouter/gateway.ts:374), [src/core/run-context.ts](<repo>/src/core/run-context.ts:226)  
-Violates: `SPEC.md` section 8, “A paid request is sent once.”
+File: `src/providers/openrouter/gateway.ts:423-442`; retried by `src/core/services.ts:45-63`  
+Violates: SPEC.md §8 (“A paid request is sent once”) and §10 cost control.
 
-A connection/request timeout from `videoGeneration.generate()` is mapped to `ProviderError("transport")`. The pipeline’s generic transport retry then calls `generateVideo()` again, resubmitting the generation. The first request may already have created and charged for a job, but its job ID was never persisted or reconciled.
+A network failure while `POST /audio/speech` is in flight is always converted to `ProviderError("transport")`. The generic transport-retry loop then submits the same TTS request again. A dropped connection or request timeout does not establish that the provider did *not* accept and bill the first request, so this can create multiple paid takes while recording only the eventual successful response.
 
-Use an idempotency key supported by the provider, or treat an ambiguous submission failure as a non-retriable timeout unless the original job can be recovered and polled.
-
-## Cost estimates are acknowledged placeholders, not catalog prices
-
-**BLOCKING**  
-File: [src/providers/openrouter/gateway.ts](<repo>/src/providers/openrouter/gateway.ts:60)  
-Violates: `SPEC.md` section 10 and section 11 V6.
-
-All fallback estimates are fixed “rough prices,” explicitly awaiting a live spike. TTS always reports `costUsd: null`, and other adapters only use a response usage field whose availability is unverified. Consequently the cost cap and manifest can report guessed amounts rather than API cost or catalog-derived estimates.
-
-Complete V6: verify each response’s usage field and replace constants with catalog-derived, request-specific estimates before live use.
+Expected: treat ambiguous speech-submission failures as a non-retriable `timeout` (as `submitOnce` does for video), and only retry failures that prove the request never reached OpenRouter.
 
 ## Not verified
 
-- Live OpenRouter request/response compatibility for audio-driven video, voice names, media input formats, word timestamps, polling, result retention, and signed-URL behavior requires an API key and live calls.
-- Actual provider-reported cost fields and catalog pricing could not be validated offline.
-- No fake-provider, test-model, or test-input special-casing was found. No route was found that transforms `Line.text` before the TTS request, and process launches use argument arrays.
+Live calls were not made, so I could not verify actual acceptance of the assumed talking-model `prompt` field, the documented-but-inferred `expires_at` variants, availability timing of speech generation-cost records, final signed-link accessibility, or real provider billing against catalog estimates. I also could not establish a contract-required timeout bound for the plain-fetch speech request and downloads; they have no explicit abort timeout in this implementation.
 
 VERDICT: CHANGES_REQUESTED

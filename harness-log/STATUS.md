@@ -2,7 +2,7 @@
 
 Written by the runner from the output of `npm run verify`. Do not edit.
 
-**21 of 22 acceptance criteria met.**
+**22 of 22 acceptance criteria met.**
 
 | Step | Result |
 |------|--------|
@@ -12,7 +12,7 @@ Written by the runner from the output of `npm run verify`. Do not edit.
 | architecture | ok |
 | fakes | ok |
 | unit | ok |
-| acceptance | FAIL |
+| acceptance | ok |
 
 | Criterion | Result | First failure |
 |-----------|--------|---------------|
@@ -21,7 +21,7 @@ Written by the runner from the output of `npm run verify`. Do not edit.
 | AC-03 generated line | pass |  |
 | AC-04 normalizer | pass |  |
 | AC-05 verbatim gate | pass |  |
-| AC-06 truncation | FAIL | AC-06 truncation gate accepts a complete take with next to no silence after its last word: AssertionError: Failed: No take passed after 3 attempts: the take is cut off: it ends loud instead of dying away. |
+| AC-06 truncation | pass |  |
 | AC-07 duration | pass |  |
 | AC-08 shot clips | pass |  |
 | AC-09 assembly | pass |  |
