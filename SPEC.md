@@ -1,8 +1,8 @@
 # SPEC: idea-to-video agent (PoC)
 
-Status: draft v0.4, 2026-12-09. Provider behaviour in section 11 is unverified
-until a live spike is run (no API key yet). Everything else is the contract the
-implementation is tested against.
+Status: v0.5, 2026-12-10. Section 11 is what a live spike with a real key
+showed. The whole document is the contract the implementation is tested
+against.
 
 v0.2 turned the acceptance criteria into executable tests. Doing that exposed
 gaps and ambiguities in v0.1; each change is marked "(v0.2)".
@@ -14,6 +14,12 @@ v0.4 follows a line-by-line read of that implementation by a person. It found
 a promise with no test behind it (the resume command printed after a failure
 did nothing), a cache rule that made a failed run impossible to repeat, and
 places where money could be spent twice. Changes are marked "(v0.4)".
+
+v0.5 follows the live spike of 2026-12-10: one call of every kind against the
+real providers, for half a dollar. Three requests the implementation made were
+refused, and three limits of this document turned out to be ones no real
+output could meet. The guesses are replaced by what was seen, and the fake
+providers now behave as the real ones did. Changes are marked "(v0.5)".
 
 ## 1. Purpose
 
@@ -104,6 +110,15 @@ Two shots, in this order:
 Cheap artifacts are checked before expensive ones are made: the speech take and
 the keyframes must pass before any video is generated.
 
+How the dialogue shot is built (v0.5). The talking model is driven by the raw
+take, which it fetches itself from the link that came with the take (section
+11). It cannot be given the padded take: nothing hosts that file. The lead-in
+and the tail are therefore made at assembly. The first frame of the talking
+clip is held for the lead-in, the clip plays, and its last frame is held to
+the end of the padded take. The sound of the final file is the padded take, so
+the dialogue shot lasts exactly as long as the padded take, and the lips move
+in step with the words.
+
 ## 5. Artifacts
 
 All artifacts are JSON validated by Zod schemas; media files are referenced by
@@ -153,6 +168,8 @@ fixed in v0.2:
   `resumeCommand` is null when resuming cannot help (invalid input).
 - `Timeline.audio` has one entry: the padded take, starting where the dialogue
   shot starts.
+- `SpeechTake.audio` carries the take's link in `remoteUrl` and
+  `remoteUrlExpiresAt` (v0.5).
 
 ## 6. The line
 
@@ -197,8 +214,14 @@ but never fail the run on their own.
   and two exact matches out of three pass; when neither matches, the third is
   not called, because two of three can no longer be reached (v0.2).
   Contractions are not expanded: `don't` and `do not` are different.
-- **Truncation.** The last word ends at least 0.15 s before the end of the raw
-  take.
+- **Truncation.** The last 60 ms of the raw take are at least 9 dB quieter
+  (RMS) than the take as a whole. v0.4 asked for 0.15 s of silence after the
+  last word; real takes have 0.03 s, so every one of them would have failed. A
+  complete take ends quiet all the same, because a spoken word dies away, and
+  a take cut inside a word does not: nine real takes dropped 11 to 74 dB, the
+  same takes cut inside a word less than 8 dB. A take cut in a pause between
+  words also ends quiet; it is missing words, and the verbatim gate catches it
+  (v0.5).
 - **Length.** The padded take (0.3 s lead-in, raw take, 0.5 s tail) is at most
   26 s. A longer take means the line cannot fit in 30 s: exit 2, with no new
   take, since the same words would be just as long (v0.2).
@@ -216,8 +239,9 @@ human review.
 
 ### 7.3 Keyframes (hard)
 
-- Deterministic: image is 9:16 within 1% and at least 720 x 1280. This runs
-  first; an image that fails it is not sent to the judge (v0.2).
+- Deterministic: image is 9:16 within 5% and at least 720 x 1280. This runs
+  first; an image that fails it is not sent to the judge (v0.2). The real
+  model returns 768 x 1376, which is 0.8% off; v0.4 allowed 1% (v0.5).
 - Vision judge, binary questions, a different model family from the one that
   generated the image: exactly one person is the clear subject; no rendered
   text, captions, watermark or interface; matches the character and setting;
@@ -227,11 +251,17 @@ human review.
 
 ### 7.4 Shot clips (hard)
 
-- Both clips: a video stream exists, aspect ratio 9:16 within 1%, no black
-  segment longer than 0.5 s, the clip is not frozen from start to end.
+- Both clips: a video stream exists, aspect ratio 9:16 within 5%, no black
+  segment longer than 0.5 s, the clip is not frozen from start to end. Real
+  clips are 400 x 736 (3.4% off), 478 x 856 and 1072 x 1920; the final file is
+  exact whatever the clips were (v0.5).
+- A provider's file may hold its streams in any order and may carry a still
+  image as a second video stream. The clip is the video stream that is not an
+  attached picture (v0.5).
 - Establishing clip: duration within 0.5 s of the request.
-- Dialogue clip: duration at least the padded take minus 0.1 s; no freeze
-  longer than 1.0 s inside the speech interval.
+- Dialogue clip: duration at least the raw take minus 0.25 s; no freeze
+  longer than 1.0 s inside the speech interval. The talking models leave out
+  the quiet end of the audio, up to 0.15 s of it (v0.5).
 - **Lip activity.** Frames sampled at 8 fps or more inside the speech interval
   go to the vision judge: is the same person's face visible throughout, and
   does the mouth shape clearly change between frames? `no` fails. `unsure` gets
@@ -311,6 +341,12 @@ far more than a new question.
 - **Tools have a time limit (v0.4).** An ffmpeg or ffprobe process that has
   not finished in 120 s (`LIMITS.toolTimeoutSec`) is killed. That is a crash,
   not a failed gate.
+- **A take's link runs out (v0.5).** The link that lets the talking model
+  fetch a take works for 24 hours. No clip is asked for with a link that has
+  run out or will within 15 minutes (`LIMITS.linkSafetyMarginSec`): the run
+  stops with exit 1 and says so, without sending a request that would be
+  refused. Known limit: such a run cannot be resumed. The idea is run again,
+  which makes a new take.
 
 ## 9. State, storage, resume
 
@@ -318,7 +354,7 @@ far more than a new question.
 runs/<runId>/
   input.json  line.json  script.json
   speech/take-<n>.<ext>  speech/take-<n>.padded.wav  speech/take-<n>.<model>.json
-  keyframes/<shotId>-<n>.png
+  keyframes/<shotId>-<n>.<ext>
   clips/<shotId>-<n>.mp4
   timeline.json  final.mp4  qc.json
   manifest.json  events.jsonl  artifacts.jsonl  checkpoints.sqlite
@@ -342,6 +378,10 @@ runs/<runId>/
   entries, so the next identical run replays the fresh one. It is how to get
   an independent second result for the same idea, and what the live
   evaluation uses (v0.4).
+- A cached take is only as good as its link. The cache does not return a take
+  whose link has run out or will within 15 minutes, so a run always starts
+  with a take that a model can fetch. An identical run is therefore free for
+  a day, not for ever (v0.5).
 - `artifacts.jsonl` is the media ledger: one line per media file, appended
   the moment the file is written, so that the manifest also lists the files of
   a stage that failed afterwards (v0.3).
@@ -355,7 +395,9 @@ command.
 ## 10. Cost control
 
 - Every provider call appends a `CostEntry`, taken from the API's reported
-  usage when available and otherwise estimated from catalog prices.
+  usage when available and otherwise estimated from catalog prices. Estimates
+  come from the price lists in the public catalogs, with the prices seen on
+  2026-12-10 (section 11) as the fallback (v0.5).
 - Before each paid call the pipeline checks that the amount spent plus the
   estimate for the call stays within `--max-cost` (default 3.00 USD). If not,
   it stops with exit 3 and a manifest of status `budget_exceeded`. Calls in
@@ -363,6 +405,9 @@ command.
   (v0.2).
 - `--quality draft` (default) uses the lowest resolution each video model
   offers; `final` uses 720p or better. Final output is 720 x 1280 either way.
+  The pipeline passes the quality to the provider, which knows what each model
+  offers: the lowest is 480p for the silent models, 720p for `heygen/avatar-iv`
+  and 1080p for its fallback (v0.5).
 
 ## 11. Providers and models
 
@@ -373,29 +418,84 @@ single config module. Defaults:
 |------|---------|----------|
 | script | `anthropic/claude-sonnet-5.5` | none |
 | vision and audio judge | `google/gemini-3.5-flash` | none |
-| speech | `elevenlabs/eleven-v3` | none |
+| speech | `elevenlabs/eleven-v3`, voices `sarah` and `george` | none |
 | recognizers | `elevenlabs/scribe-v2`, `openai/whisper-large-v3` | tie-break: `assemblyai/universal-3-6-pro` |
 | keyframes | `google/gemini-nano-banana-2.1` | none |
 | dialogue clip | `heygen/avatar-iv` | `heygen/heygen-avatar-6-turbo` |
 | establishing clip | `x-ai/grok-imagine-video-1.5-lite` | `alibaba/wan-3.0` |
 
 Preflight, before any paid call: the key is present, ffmpeg 6 or newer is on
-`PATH`, and every configured slug exists in OpenRouter's public catalogs
+`PATH`, every configured slug exists in OpenRouter's public catalogs
 (`/api/v1/models`, `/videos/models`, `/audio/speech/models`,
-`/audio/transcriptions/models`, `/images/models`). A missing slug is exit 2
-naming the slug.
+`/audio/transcriptions/models`, `/images/models`), and every configured voice
+is one the speech model's catalog entry lists (v0.5). A missing slug or voice
+is exit 2 naming it.
 
-To verify in the live spike before this section is final:
+### What the live spike showed (v0.5)
 
-- V1. How the audio-driven model takes the image and audio (URL, data URL) and
-  the longest audio it accepts.
-- V2. That a 9:16 image yields a 9:16 clip whose length follows the audio.
-- V3. Speech: how a voice is chosen, how takes are varied, the output formats.
-- V4. Recognizers: word timestamps in both responses.
-- V5. Keyframes: aspect-ratio control and reference-image input, so the
-  establishing keyframe can reuse the character from the dialogue keyframe.
-- V6. Where each response reports cost.
-- V7. Video job polling, result retention and rate limits.
+One call of every kind was made on 2026-12-10. Everything below was seen, not
+read; where the implementation of that day did something else, the request
+was refused.
+
+- **Speech.** `POST /audio/speech`. `response_format` is `mp3` (44.1 kHz mono)
+  or `pcm` (24 kHz, 16-bit mono); `wav` is refused with a 400. A voice is one
+  of the lower-case names in the model's catalog entry (`sarah`, `george`,
+  `adam`, 18 more). Two requests with the same text give different takes:
+  there is no seed. With `output_delivery: "url"` the answer is JSON with a
+  signed `url`, `expires_at` (24 hours later) and `media_type`; the URL
+  redirects once to the storage host. A take has 0.04 to 0.12 s of silence
+  before the first word and about 0.03 s after the last.
+- **Talking clip.** `POST /videos` with the keyframe and the audio as
+  `input_references` (`image_url`, `audio_url`). `frame_images` is refused
+  ("does not support first_frame frame_images"). The audio must be an HTTPS
+  URL: a data URL is refused ("Only HTTPS URLs are allowed"). The image may be
+  a data URL. `heygen/avatar-iv` follows the redirect of a signed speech link;
+  `heygen/heygen-avatar-6-turbo` refuses it ("the server answered with a
+  redirect") and needs the address the redirect leads to. So the link kept
+  with a take is that final address. Neither model takes a duration: the clip
+  is as long as the audio, minus its quiet end (2.22 s and 2.12 s for a take
+  of 2.27 s). The longest audio they accept was not tested.
+- **Talking clip, output.** `heygen/avatar-iv` at 9:16 and 720p: 720 x 1280,
+  25 fps, H.264 with an AAC track of the audio it was given. The fallback
+  offers 1080p and 2K only and takes no aspect ratio: 1072 x 1920, 25 fps,
+  with the audio stream before the video stream. All three recognizers heard
+  the line word for word in both clips.
+- **Silent clip.** `POST /videos` with the keyframe in `frame_images` as
+  `first_frame`, `duration` in whole seconds, `generate_audio: false`.
+  `x-ai/grok-imagine-video-1.5-lite` at 480p: 400 x 736, 24 fps, 3.04 s for 3,
+  with a JPEG thumbnail as a second video stream marked as an attached
+  picture. `alibaba/wan-3.0` at 480p: 478 x 856, 30 fps, 3.00 s.
+- **Video jobs.** The submission answers 202 with an `id`. `GET /videos/{id}`
+  goes from `pending` to `in_progress` to `completed`; the jobs took 50 to 100
+  seconds. The result is read from `GET /videos/{id}/content?index=0` with the
+  key. `expires_at` is 24 hours after completion.
+- **Recognizers.** `POST /audio/transcriptions` with `response_format:
+  "verbose_json"` and `timestamp_granularities: ["word"]` returns word times
+  from all three. Whisper puts a space before every word and ends the last
+  word early (1.80 s where the other two say 2.20 s).
+- **Keyframes.** `aspect_ratio: "9:16"` gives 768 x 1376, as JPEG even when
+  PNG is asked for. A reference image (as a data URL in `input_references`)
+  keeps the character from one keyframe to the next.
+- **Judges.** The vision and audio judge returns the structured answer for an
+  image and for an mp3 take.
+- **Cost.** Chat, transcription and image responses carry `usage.cost`, and so
+  does a finished video job. A speech response carries none: its cost is
+  `total_cost` of `GET /generation?id=` with the `X-Generation-Id` header of
+  the response.
+
+Prices seen that day, for estimates when the catalog gives none:
+
+| Call | Price |
+|------|-------|
+| script | 0.009 USD |
+| a judge call | 0.005 to 0.008 USD |
+| speech | 0.08 USD per 1000 characters |
+| a recognizer | less than 0.001 USD |
+| a keyframe | 0.042 USD |
+| talking clip | 0.05 USD per second, both models |
+| silent clip, 480p | 0.02 USD per second plus 0.01 per input image (primary); 0.03 to 0.05 per second (fallback) |
+
+A run that passes at the first attempt costs about 0.40 USD.
 
 The implementing agent must read the live documentation index
 (`https://openrouter.ai/docs/llms.txt`) for request formats and must not rely
@@ -445,22 +545,23 @@ them one by one. AC-16 is the static part of the same command.
 | AC-03 | In generated mode the line is frozen after the script gate and a lint finding causes regeneration, at most 3 attempts | R5, R6, R8 |
 | AC-04 | The normalizer and comparison pass a table of cases: punctuation, case, apostrophes, numbers; insertions, deletions, substitutions and contraction changes are detected | R5 |
 | AC-05 | Verbatim gate: two exact matches pass; when exactly one of the two matches, the third recognizer is consulted and two of three pass; otherwise a new take; three failed takes end the run with exit 1 and a report | R5 |
-| AC-06 | A take whose last word ends too close to the end fails the truncation gate | R5 |
+| AC-06 | A take that was cut off, ending loud instead of dying away, fails the truncation gate; a complete take with no silence after its last word passes (v0.5) | R5 |
 | AC-07 | The establishing duration is planned so the total is within 8 to 30 s, and a take that cannot fit ends with exit 2 | R2 |
 | AC-08 | Shot clips: a refused request or a defective clip (black, frozen, wrong aspect, too short) on the primary model leads to a retry, then the fallback, then exit 1, for both shots; transport errors do not use up attempts. `final.mp4` exists only when the lip-activity gate passed | R7 |
-| AC-09 | Assembly from fake clips yields an mp4 that passes every deterministic check in 7.5, with the speech starting at the dialogue shot's offset | R2, R4 |
+| AC-09 | Assembly from clips shaped like the real models' yields an mp4 that passes every deterministic check in 7.5, with the speech starting at the dialogue shot's offset, the shot as long as the padded take, and the picture held only outside the speech (v0.5) | R2, R4, R7 |
 | AC-10 | Final QC fails on each of: wrong duration, missing audio, wrong aspect ratio, transcript mismatch | R2, R5 |
 | AC-11 | A run interrupted after the speech stage and resumed does not call the providers again for finished stages | R3 |
 | AC-12 | A second identical run makes no paid calls | cost |
 | AC-13 | Exceeding the cost cap stops the run before the call with exit 3 and status `budget_exceeded` | cost |
 | AC-14 | `manifest.json` and `events.jsonl` are schema-valid, list every gate, attempt and cost, and contain no secret | reporting |
-| AC-15 | Preflight exits 2 for a missing key, a missing ffmpeg and an unknown model slug | R3 |
+| AC-15 | Preflight exits 2 for a missing key, a missing ffmpeg, an unknown model slug and an unknown voice (v0.5) | R3 |
 | AC-16 | Typecheck, lint and the architecture rules of section 12 pass | quality |
 | AC-17 | Pronunciation check: `yes` triggers exactly one new take, `unsure` only warns, and neither can fail the run (v0.2) | R8 |
 | AC-18 | Keyframe gate: an image of the wrong size, or one the judge rejects, is regenerated, at most 3 attempts per shot, then exit 1; no video is made before both keyframes pass (v0.2) | R7 |
 | AC-19 | `--resume` after a failed gate keeps the finished stages and gives the failed stage new attempts; after the cost cap it continues under a higher cap; nothing is paid twice; on a run that passed it changes nothing (v0.4) | R3, cost |
 | AC-20 | `--fresh` pays for every call again although an identical run is cached; the next identical run replays the fresh one; a crash inside a fresh run costs nothing extra (v0.4) | cost |
 | AC-21 | A judge that fails or answers outside its schema is asked again about the same artifact; with no verdict a hard gate fails without a replacement being generated, and the pronunciation check only warns (v0.4) | R7, cost |
+| AC-22 | The talking model is given the keyframe and the accepted take as an HTTPS link to the same bytes; a take whose link has run out is not taken from the cache and no clip is asked for with it; clips are asked for by quality (v0.5) | R7, cost |
 
 Live criteria need the key and spend money. They run on request, under the
 cost cap.
@@ -488,6 +589,14 @@ AC-19 closes that. Two rules of section 8 added in v0.4 cannot be exercised
 with the fake providers (a paid request is sent once; tools have a time
 limit); they are covered by unit tests and by the reviewer.
 
+The live spike showed a third way for a green gate to mean little: the fake
+providers accepted what the real ones refuse (audio inside the request, a
+`wav` take, a first frame for the talking model). Every offline criterion was
+met by an implementation that could not have made one video. In v0.5 the fakes
+refuse what the real providers refused and return what they returned (sizes,
+frame rates, stream order, a thumbnail stream, takes with no trailing
+silence), so the offline criteria now cover those requests too.
+
 ## 14. Non-goals
 
 Several characters or lines; languages other than English; music, ambience and
@@ -497,7 +606,12 @@ scoring; phoneme-level pronunciation checks; external tracing services.
 
 ## 15. Open items
 
-- Section 11, V1 to V7: resolved by the live spike once a key is available.
+- The longest audio the talking models accept. The spike used a take of 2.3 s;
+  a line may be 45 words.
+- Whether holding the first and last frame of the talking clip looks right.
+  It is the cheapest way to make the lead-in and the tail; a person has to
+  watch it (AC-L4).
+- The truncation limit of 9 dB rests on nine takes of one speech model.
 - Whether the lip-activity check uses a sheet of sampled frames or native video
   input to the judge.
 - The choice of the third recognizer; it must not be a model that rewrites

@@ -70,7 +70,12 @@ export async function startTestRun(
   await mkdir(runsDir, { recursive: true });
   await mkdir(cacheDir, { recursive: true });
 
-  const world = createFakeWorld({ models: TEST_MODELS, scenario });
+  // The world and the pipeline share one clock, so that links run out for both.
+  const world = createFakeWorld({
+    models: TEST_MODELS,
+    scenario,
+    ...(overrides.now === undefined ? {} : { now: overrides.now }),
+  });
   const sleeps: number[] = [];
   const deps: PipelineDeps = {
     gateway: world.gateway,

@@ -1,6 +1,6 @@
 /**
- * AC-15. Preflight exits 2 for a missing key, a missing ffmpeg and an unknown
- * model slug, before any paid call. SPEC.md, section 11.
+ * AC-15. Preflight exits 2 for a missing key, a missing ffmpeg, an unknown
+ * model slug and an unknown voice, before any paid call. SPEC.md, section 11.
  */
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -55,6 +55,22 @@ describe("AC-15 preflight", () => {
 
     expect(result.exitCode).toBe(EXIT.invalid);
     expect(result.message).toContain("heygen/avatar-iv");
+    expect(result.manifest.failure).toMatchObject({
+      gate: "preflight.environment",
+      resumeCommand: null,
+    });
+    expect(test.world.calls).toEqual([]);
+  });
+
+  it("exits 2 and names the voice when the speech model does not offer it", async () => {
+    const test = await startTestRun(sandbox, {
+      preflight: [{ kind: "unknown_voice", detail: "Rachel" }],
+    });
+    const result = await test.run({ idea: QUOTED_IDEA });
+
+    expect(result.exitCode).toBe(EXIT.invalid);
+    expect(result.message).toContain("Rachel");
+    expect(result.message).toMatch(/voice/i);
     expect(result.manifest.failure).toMatchObject({
       gate: "preflight.environment",
       resumeCommand: null,

@@ -3,7 +3,7 @@
  * the fakes under them, so the fakes are tested on their own, and this file
  * must pass before any implementation exists.
  */
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,9 +18,16 @@ import {
   ScriptOutputQuotedSchema,
 } from "../../src/contracts/index.js";
 import { buildFinalLike } from "../support/final-like.js";
-import { detectBlack, detectFreeze, measureLoudness, probe } from "../support/media.js";
+import { detectBlack, detectFreeze, endDropDb, measureLoudness, probe } from "../support/media.js";
 import { TEST_MODELS } from "../support/models.js";
-import { createFakeWorld, DEFAULT_GENERATED_LINE, FAKE_PRICES, type Scenario } from "./world.js";
+import {
+  createFakeWorld,
+  DEFAULT_GENERATED_LINE,
+  FAKE_PRICES,
+  type Scenario,
+  SPEECH_LINK_LIFETIME_MS,
+  TALKING_TRIM_SEC,
+} from "./world.js";
 
 const LINE = "Meet me at the old lighthouse before midnight";
 const [RECOGNIZER_A, RECOGNIZER_B] = TEST_MODELS.recognizers;
@@ -33,11 +40,16 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function world(scenario: Scenario = {}) {
-  return createFakeWorld({ models: TEST_MODELS, scenario });
+function world(scenario: Scenario = {}, now?: () => Date) {
+  return createFakeWorld({ models: TEST_MODELS, scenario, ...(now ? { now } : {}) });
 }
 
-async function takeFile(w: ReturnType<typeof world>, name: string, text = LINE): Promise<string> {
+/** Makes a take and writes it to a file; `url` is the link that came with it. */
+async function take(
+  w: ReturnType<typeof world>,
+  name: string,
+  text = LINE,
+): Promise<{ path: string; url: string; expiresAt: string }> {
   const response = await w.gateway.tts.synthesize({
     model: TEST_MODELS.speech,
     voice: TEST_MODELS.voices[0],
@@ -47,7 +59,11 @@ async function takeFile(w: ReturnType<typeof world>, name: string, text = LINE):
   expect(response.format).toBe("wav");
   const path = join(dir, name);
   await writeFile(path, response.audio);
-  return path;
+  return { path, url: response.remoteUrl, expiresAt: response.remoteUrlExpiresAt };
+}
+
+async function takeFile(w: ReturnType<typeof world>, name: string, text = LINE): Promise<string> {
+  return (await take(w, name, text)).path;
 }
 
 describe("fake speech and recognizers", () => {
@@ -65,26 +81,44 @@ describe("fake speech and recognizers", () => {
     const b = await w.gateway.stt.transcribe({ model: RECOGNIZER_B, audioPath: path });
     expect(b.text).toBe("meet me at the old lighthouse before midnight.");
 
+    // Like a real take, it has almost no silence after its last word.
     const info = await probe(path);
-    expect(info.durationSec).toBeCloseTo(0.05 + 8 * 0.32 + 0.3, 1);
+    expect(info.durationSec).toBeCloseTo(0.05 + 8 * 0.32 + 0.03, 2);
   });
 
-  it("a take cut short leaves no silence after its last word", async () => {
-    const w = world({ takes: { calls: [{ tailSilenceSec: 0.02 }] } });
-    const path = await takeFile(w, "cut.wav");
-    const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
-    const info = await probe(path);
-    const margin = info.durationSec - (heard.words.at(-1)?.endSec ?? 0);
-    expect(margin).toBeLessThan(LIMITS.truncationMarginSec);
-  });
-
-  it("a normal take leaves enough silence after its last word", async () => {
+  it("a normal take ends quiet although hardly any silence follows its last word", async () => {
     const w = world();
     const path = await takeFile(w, "normal.wav");
     const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
     const info = await probe(path);
-    const margin = info.durationSec - (heard.words.at(-1)?.endSec ?? 0);
-    expect(margin).toBeGreaterThan(LIMITS.truncationMarginSec + 0.05);
+    expect(info.durationSec - (heard.words.at(-1)?.endSec ?? 0)).toBeLessThan(0.1);
+    expect(await endDropDb(path, LIMITS.truncationWindowSec)).toBeGreaterThan(
+      LIMITS.truncationMinDropDb + 3,
+    );
+  });
+
+  it("a take that was cut off ends loud, and still has all its words", async () => {
+    const w = world({ takes: { calls: [{ cutOff: true }] } });
+    const path = await takeFile(w, "cut.wav");
+    const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
+    expect(heard.text).toBe(LINE);
+    expect(await endDropDb(path, LIMITS.truncationWindowSec)).toBeLessThan(
+      LIMITS.truncationMinDropDb - 3,
+    );
+  });
+
+  it("a take comes with a link that works for a day", async () => {
+    const start = new Date("2026-12-10T10:00:00.000Z");
+    const w = world({}, () => start);
+    const first = await take(w, "linked-1.wav");
+    const second = await take(w, "linked-2.wav");
+    expect(first.url).toMatch(/^https:\/\//);
+    expect(second.url).not.toBe(first.url);
+    expect(Date.parse(first.expiresAt) - start.getTime()).toBe(SPEECH_LINK_LIFETIME_MS);
+    expect(w.select({ capability: "tts" }).map((call) => call.tts?.remoteUrl)).toEqual([
+      first.url,
+      second.url,
+    ]);
   });
 
   it("a mishear rule changes one recognizer, for one take, a set number of times", async () => {
@@ -174,7 +208,10 @@ describe("fake image model", () => {
     const good = await w.gateway.image.generate(request);
     const goodPath = join(dir, "good.png");
     await writeFile(goodPath, good.image);
-    expect((await probe(goodPath)).video).toMatchObject({ width: 720, height: 1280 });
+    // The size the real keyframe model returns: 9:16 only to within 1%.
+    const size = (await probe(goodPath)).video;
+    expect(size).toMatchObject({ width: 768, height: 1376 });
+    expect(Math.abs(768 / 1376 / (9 / 16) - 1)).toBeLessThan(LIMITS.aspectTolerance);
     // No cost is reported for images: the pipeline has to use its estimate.
     expect(good.costUsd).toBeNull();
 
@@ -205,17 +242,18 @@ describe("fake video models", () => {
   async function clip(scenario: Scenario, name: string, kind: "audio_driven" | "image_to_video") {
     const w = world(scenario);
     const imagePath = await keyframe();
-    const base = { imagePath, aspectRatio: "9:16", resolution: "480p", attempt: 1 } as const;
+    const base = { imagePath, aspectRatio: "9:16", quality: "draft", attempt: 1 } as const;
     let expectedSec = 4;
     let response: Awaited<ReturnType<typeof w.gateway.video.generate>>;
     if (kind === "audio_driven") {
-      const audioPath = await takeFile(w, `${name}.wav`);
-      expectedSec = (await probe(audioPath)).durationSec;
+      const audio = await take(w, `${name}.wav`);
+      expectedSec = (await probe(audio.path)).durationSec - TALKING_TRIM_SEC;
       response = await w.gateway.video.generate({
         ...base,
         kind,
         model,
-        audioPath,
+        audioPath: audio.path,
+        audioUrl: audio.url,
         durationSec: expectedSec,
       });
     } else {
@@ -232,10 +270,17 @@ describe("fake video models", () => {
     return { w, path, expectedSec, response };
   }
 
-  it("a silent clip is 9:16, moving, not black, and as long as requested", async () => {
+  it("a silent clip is close to 9:16, moving, not black, as long as requested, with a thumbnail", async () => {
     const { path, expectedSec, response } = await clip({}, "silent-clip", "image_to_video");
     const info = await probe(path);
-    expect(info.video).toMatchObject({ codec: "h264", width: 360, height: 640 });
+    // What the real silent model returns at its lowest resolution.
+    expect(info.video).toMatchObject({ codec: "h264", width: 400, height: 736 });
+    expect(info.video?.fps).toBeCloseTo(24, 2);
+    expect(Math.abs(400 / 736 / (9 / 16) - 1)).toBeGreaterThan(0.01);
+    expect(Math.abs(400 / 736 / (9 / 16) - 1)).toBeLessThan(LIMITS.aspectTolerance);
+    // A still image rides along as a second video stream.
+    expect(info.streamTypes).toEqual(["video", "video"]);
+    expect(info.attachedPictures).toBe(1);
     expect(info.audioStreams).toBe(0);
     expect(info.durationSec).toBeCloseTo(expectedSec, 1);
     expect(await detectBlack(path, LIMITS.maxBlackSec)).toEqual([]);
@@ -244,13 +289,73 @@ describe("fake video models", () => {
     expect(response.remoteUrl).toMatch(/^https:\/\/fake\.invalid\//);
   });
 
-  it("an audio-driven clip carries the audio it was given and matches its length", async () => {
+  it("a talking clip carries the audio it was given, a little shorter, with the audio stream first", async () => {
     const { w, path, expectedSec } = await clip({}, "talking", "audio_driven");
     const info = await probe(path);
-    expect(info.audioStreams).toBe(1);
+    expect(info.streamTypes).toEqual(["audio", "video"]);
+    expect(info.video).toMatchObject({ codec: "h264", width: 360, height: 640 });
+    expect(info.video?.fps).toBeCloseTo(25, 2);
     expect(info.durationSec).toBeCloseTo(expectedSec, 1);
     const heard = await w.gateway.stt.transcribe({ model: RECOGNIZER_A, audioPath: path });
     expect(heard.text).toBe(LINE);
+    const call = w.select({ capability: "video" })[0];
+    expect(call?.video).toMatchObject({ quality: "draft" });
+    expect(call?.video?.audioUrl).toMatch(/^https:\/\//);
+  });
+
+  it("the talking model takes the audio only as the link that came with the take", async () => {
+    let clock = new Date("2026-12-10T10:00:00.000Z");
+    const w = world({}, () => clock);
+    const imagePath = await keyframe();
+    const audio = await take(w, "link-take.wav");
+    const other = await take(w, "link-other.wav", "some other words entirely");
+    const request = {
+      kind: "audio_driven",
+      model,
+      imagePath,
+      aspectRatio: "9:16",
+      quality: "draft",
+      attempt: 1,
+      audioPath: audio.path,
+      audioUrl: audio.url,
+      durationSec: 2.6,
+    } as const;
+    const refused = async (change: Partial<typeof request>): Promise<string> => {
+      const error = await w.gateway.video
+        .generate({ ...request, ...change })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ProviderError);
+      expect(error).toMatchObject({ kind: "rejected" });
+      return (error as Error).message;
+    };
+
+    // The audio itself, as a data URL or a local path: refused, as by the real model.
+    expect(await refused({ audioUrl: "data:audio/wav;base64,UklGRg==" })).toMatch(/HTTPS/);
+    expect(await refused({ audioUrl: `file://${audio.path}` })).toMatch(/HTTPS/);
+    // A link nobody handed out.
+    await refused({ audioUrl: "https://example.invalid/take.wav" });
+    // The link of another take: it does not serve the file the pipeline checked.
+    await refused({ audioUrl: other.url });
+    // A copy of the take with silence added is not what the link serves either.
+    const padded = join(dir, "link-padded.wav");
+    await copyFile(other.path, padded);
+    await refused({ audioPath: padded });
+
+    const ok = await w.gateway.video.generate(request);
+    expect(ok.video.byteLength).toBeGreaterThan(0);
+
+    // A day later the link has run out.
+    clock = new Date(clock.getTime() + SPEECH_LINK_LIFETIME_MS + 1000);
+    expect(await refused({})).toMatch(/run out/);
+    expect(w.select({ capability: "video" }).map((call) => call.outcome)).toEqual([
+      "error",
+      "error",
+      "error",
+      "error",
+      "error",
+      "ok",
+      "error",
+    ]);
   });
 
   it("planned defects are real defects", async () => {

@@ -9,9 +9,17 @@
  * Defaults describe a world where everything works. A scenario changes
  * individual calls: the nth take is cut short, one recognizer mishears a
  * take, a video model refuses a request, and so on.
+ *
+ * The defaults also copy what the real providers were seen to do on
+ * 2026-12-10 (SPEC.md, section 11), where that differs from the obvious:
+ * a take has almost no silence after its last word and comes with a link; the
+ * talking model takes the audio only as that link, returns a clip a little
+ * shorter than the audio, at 25 fps, with the audio stream first; the silent
+ * model returns 400 x 736 at 24 fps with a thumbnail as a second video
+ * stream; keyframes are 768 x 1376.
  */
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -52,6 +60,9 @@ export const FAKE_PRICES = {
 } as const;
 
 /** Ten words, no digits, symbols, abbreviations or heteronyms. */
+/** How much of the quiet end of the audio the fake talking model leaves out. */
+export const TALKING_TRIM_SEC = 0.05;
+
 export const DEFAULT_GENERATED_LINE =
   "The lanterns are lit and the harbor is finally quiet tonight";
 
@@ -73,8 +84,13 @@ export interface TakePlan extends Fault {
   secPerWord?: number;
   /** Silence before the first word. Default 0.05 s. */
   leadSilenceSec?: number;
-  /** Silence after the last word. Default 0.3 s. */
+  /** Silence after the last word. Default 0.03 s, as short as a real take's. */
   tailSilenceSec?: number;
+  /**
+   * The take stops at full level in the middle of its sound, with no decay
+   * and no silence after it: it was cut off.
+   */
+  cutOff?: boolean;
 }
 
 export interface ImagePlan extends Fault {
@@ -141,15 +157,26 @@ export interface FakeCall {
     mediaCount: number;
     object?: unknown;
   };
-  tts?: { take: number; text: string; voice: string; attempt: number };
+  tts?: {
+    take: number;
+    text: string;
+    voice: string;
+    attempt: number;
+    /** The link returned with the take; empty when the call failed. */
+    remoteUrl: string;
+  };
   stt?: { audioPath: string; audioSha256: string; takesHeard: number[]; text: string };
   image?: { prompt: string; attempt: number; width: number; height: number };
   video?: {
     kind: VideoRequest["kind"];
     attempt: number;
     durationSec: number;
+    quality: VideoRequest["quality"];
     imagePath: string;
     audioPath: string | undefined;
+    audioUrl: string | undefined;
+    /** SHA-256 of the file at `audioPath` when the call was made. */
+    audioSha256: string | undefined;
   };
 }
 
@@ -166,7 +193,12 @@ export interface FakeWorldOptions {
   scenario?: Scenario;
   ffmpegPath?: string;
   ffprobePath?: string;
+  /** The world's clock: links to takes run out by it. Default: the real time. */
+  now?: () => Date;
 }
+
+/** How long the link to a take works, as with the real speech model. */
+export const SPEECH_LINK_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 const GOOD_ESTABLISHING_KEYFRAME: EstablishingKeyframeJudge = {
   onePersonIsSubject: "yes",
@@ -230,12 +262,16 @@ export class FakeWorld {
   private readonly ffprobePath: string;
   private readonly counters = new Map<string, number>();
   private readonly mishearLeft: number[];
+  private readonly now: () => Date;
+  /** Every link the speech model has handed out: what it serves, and until when. */
+  private readonly speechLinks = new Map<string, { sha256: string; expiresAtMs: number }>();
 
   constructor(options: FakeWorldOptions) {
     this.models = options.models;
     this.scenario = options.scenario ?? {};
     this.ffmpegPath = options.ffmpegPath ?? FFMPEG;
     this.ffprobePath = options.ffprobePath ?? FFPROBE;
+    this.now = options.now ?? (() => new Date());
     this.mishearLeft = (this.scenario.mishear ?? []).map(
       (rule) => rule.times ?? Number.POSITIVE_INFINITY,
     );
@@ -398,11 +434,13 @@ export class FakeWorld {
   ): { take: number; audio: Uint8Array } {
     const take = this.next("take");
     const speechSec = Math.max(0.6, countWords(text) * (plan.secPerWord ?? 0.32));
+    const cutOff = plan.cutOff === true;
     const audio = synthesizeTake({
       take,
       speechSec,
       leadSilenceSec: plan.leadSilenceSec ?? 0.05,
-      tailSilenceSec: plan.tailSilenceSec ?? 0.3,
+      tailSilenceSec: cutOff ? 0 : (plan.tailSilenceSec ?? 0.03),
+      cutOff,
     });
     this.takes.set(take, { text, voice });
     return { take, audio };
@@ -412,13 +450,32 @@ export class FakeWorld {
     const n = this.next("tts");
     const call = this.record("tts", request.model, FAKE_PRICES.tts);
     const plan = pick(this.scenario.takes, n) ?? {};
-    call.tts = { take: 0, text: request.text, voice: request.voice, attempt: request.attempt };
+    call.tts = {
+      take: 0,
+      text: request.text,
+      voice: request.voice,
+      attempt: request.attempt,
+      remoteUrl: "",
+    };
     this.failIfPlanned(call, plan);
 
     const { take, audio } = this.renderTake(request.text, request.voice, plan);
+    const remoteUrl = `https://fake.invalid/speech/take-${take}.wav`;
+    const expiresAtMs = this.now().getTime() + SPEECH_LINK_LIFETIME_MS;
+    this.speechLinks.set(remoteUrl, {
+      sha256: createHash("sha256").update(audio).digest("hex"),
+      expiresAtMs,
+    });
     call.tts.take = take;
+    call.tts.remoteUrl = remoteUrl;
     call.costUsd = FAKE_PRICES.tts;
-    return { audio, format: "wav", costUsd: FAKE_PRICES.tts };
+    return {
+      audio,
+      format: "wav",
+      costUsd: FAKE_PRICES.tts,
+      remoteUrl,
+      remoteUrlExpiresAt: new Date(expiresAtMs).toISOString(),
+    };
   }
 
   private mishear(model: string, take: number, spoken: string): string {
@@ -490,8 +547,8 @@ export class FakeWorld {
     const n = this.next("image");
     const call = this.record("image", request.model, FAKE_PRICES.image);
     const plan = pick(this.scenario.images, n) ?? {};
-    const width = plan.width ?? 720;
-    const height = plan.height ?? 1280;
+    const width = plan.width ?? 768;
+    const height = plan.height ?? 1376;
     call.image = { prompt: request.prompt, attempt: request.attempt, width, height };
     this.failIfPlanned(call, plan);
 
@@ -522,36 +579,77 @@ export class FakeWorld {
     return Number(result.stdout.toString("utf8").trim());
   }
 
+  /**
+   * The talking model fetches the audio itself, so it has rules about the
+   * link: HTTPS only, one the speech model handed out, not run out. The fake
+   * adds one of its own: the file the pipeline holds must be what the link
+   * serves, or the pipeline is about to lip-sync to different audio from the
+   * audio it checked.
+   */
+  private async refuseBadAudioLink(
+    call: FakeCall,
+    request: Extract<VideoRequest, { kind: "audio_driven" }>,
+    audioSha256: string,
+  ): Promise<void> {
+    const refuse = (message: string): never => {
+      call.outcome = "error";
+      throw new ProviderError("rejected", message, { status: 400 });
+    };
+    if (!request.audioUrl.startsWith("https://")) {
+      refuse("Invalid reference URL: audio_url.url: Only HTTPS URLs are allowed");
+    }
+    const link = this.speechLinks.get(request.audioUrl);
+    if (link === undefined) return refuse("the audio could not be fetched from the address given");
+    if (this.now().getTime() >= link.expiresAtMs) refuse("the link to the audio has run out");
+    if (link.sha256 !== audioSha256) {
+      refuse("the address given does not serve the audio file the request names");
+    }
+  }
+
   private async generateVideo(request: VideoRequest): Promise<VideoResponse> {
     const n = this.next(`video:${request.model}`);
     const price = this.videoPrice(request);
     const call = this.record("video", request.model, price);
     const plan = pick(this.scenario.clips?.[request.model], n) ?? {};
+    const talking = request.kind === "audio_driven";
+    const audioSha256 = talking
+      ? createHash("sha256")
+          .update(await readFile(request.audioPath))
+          .digest("hex")
+      : undefined;
     call.video = {
       kind: request.kind,
       attempt: request.attempt,
       durationSec: request.durationSec,
+      quality: request.quality,
       imagePath: request.imagePath,
-      audioPath: request.kind === "audio_driven" ? request.audioPath : undefined,
+      audioPath: talking ? request.audioPath : undefined,
+      audioUrl: talking ? request.audioUrl : undefined,
+      audioSha256,
     };
     this.failIfPlanned(call, plan);
+    if (talking) await this.refuseBadAudioLink(call, request, audioSha256 ?? "");
 
-    const size = plan.landscape === true ? "640x360" : "360x640";
+    // Sizes, frame rates and stream layout as the real models return them.
+    const portrait = talking ? "360x640" : "400x736";
+    const size = plan.landscape === true ? "640x360" : portrait;
+    const rate = talking ? 25 : 24;
     const look = plan.look ?? "moving";
     const source =
       look === "moving"
-        ? `testsrc2=size=${size}:rate=30`
-        : `color=c=${look === "black" ? "black" : "0x3a6ea5"}:size=${size}:rate=30`;
+        ? `testsrc2=size=${size}:rate=${rate}`
+        : `color=c=${look === "black" ? "black" : "0x3a6ea5"}:size=${size}:rate=${rate}`;
 
     const dir = await mkdtemp(join(tmpdir(), "itv-fake-video-"));
     try {
-      const out = join(dir, "clip.mp4");
+      let out = join(dir, "clip.mp4");
       const args = ["-v", "error", "-y", "-f", "lavfi", "-i", source];
       let expectedSec: number;
-      if (request.kind === "audio_driven") {
-        // An audio-driven model returns a clip as long as the audio it was given.
-        expectedSec = await this.mediaDuration(request.audioPath);
-        args.push("-i", request.audioPath, "-map", "0:v:0", "-map", "1:a:0");
+      if (talking) {
+        // A talking model returns a clip about as long as the audio it was
+        // given, minus the quiet end, with the audio stream before the video.
+        expectedSec = (await this.mediaDuration(request.audioPath)) - TALKING_TRIM_SEC;
+        args.push("-i", request.audioPath, "-map", "1:a:0", "-map", "0:v:0");
         args.push("-c:a", "aac", "-b:a", "128k", "-ar", "48000");
       } else {
         expectedSec = request.durationSec;
@@ -561,6 +659,37 @@ export class FakeWorld {
       args.push("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p");
       args.push("-t", durationSec.toFixed(3), "-movflags", "+faststart", out);
       await runOrThrow(this.ffmpegPath, args);
+
+      if (!talking) {
+        // The silent model adds a still image as a second video stream.
+        const [width, height] = size.split("x").map(Number);
+        const thumb = join(dir, "thumb.png");
+        await writeFile(thumb, encodePng(width ?? 400, height ?? 736, [58, 110, 165]));
+        const withThumb = join(dir, "clip-with-thumbnail.mp4");
+        await runOrThrow(this.ffmpegPath, [
+          "-v",
+          "error",
+          "-y",
+          "-i",
+          out,
+          "-i",
+          thumb,
+          "-map",
+          "0:v:0",
+          "-map",
+          "1:v:0",
+          "-c:v:0",
+          "copy",
+          "-c:v:1",
+          "mjpeg",
+          "-disposition:v:1",
+          "attached_pic",
+          "-movflags",
+          "+faststart",
+          withThumb,
+        ]);
+        out = withThumb;
+      }
 
       call.costUsd = price;
       return {

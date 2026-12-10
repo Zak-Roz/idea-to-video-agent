@@ -28,8 +28,14 @@ export const LIMITS = {
   tailSec: 0.5,
   /** A padded take longer than this cannot fit in the final file: exit 2. */
   maxPaddedSec: 26,
-  /** The last word must end at least this long before the end of the raw take. */
-  truncationMarginSec: 0.15,
+  /**
+   * A take that was cut off ends loud. The last `truncationWindowSec` of the
+   * raw take must be at least `truncationMinDropDb` quieter (RMS) than the
+   * take as a whole. Measured on nine real takes on 2026-12-10: complete
+   * takes dropped 11 to 74 dB, takes cut inside a word less than 8 dB.
+   */
+  truncationWindowSec: 0.06,
+  truncationMinDropDb: 9,
 
   establishingMinSec: 3,
   establishingMaxSec: 8,
@@ -39,7 +45,11 @@ export const LIMITS = {
   finalWidth: 720,
   finalHeight: 1280,
   finalFps: 30,
-  aspectTolerance: 0.01,
+  /**
+   * How far a keyframe or a clip may be from 9:16. Real models round sizes
+   * (400 x 736, 768 x 1376, 1072 x 1920); the final file is exact.
+   */
+  aspectTolerance: 0.05,
   maxAvDiffSec: 0.1,
   targetLufs: -14,
   lufsTolerance: 1.5,
@@ -50,12 +60,19 @@ export const LIMITS = {
   maxBlackSec: 0.5,
   maxFreezeInSpeechSec: 1.0,
   establishingDurationToleranceSec: 0.5,
-  dialogueDurationSlackSec: 0.1,
+  /**
+   * A talking model trims the quiet end of the audio it is given: the clip may
+   * be this much shorter than the raw take.
+   */
+  dialogueDurationSlackSec: 0.25,
 
   defaultMaxCostUsd: 3,
 
   /** An ffmpeg or ffprobe process that runs longer than this is killed. */
   toolTimeoutSec: 120,
+
+  /** A take's link counts as run out this long before it really does. */
+  linkSafetyMarginSec: 900,
 } as const;
 
 export const ATTEMPTS = {

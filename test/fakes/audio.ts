@@ -15,6 +15,8 @@ import { run } from "../support/media.js";
 export const SAMPLE_RATE = 24_000;
 const AMPLITUDE = 0.5;
 const FADE_SEC = 0.005;
+/** A spoken word dies away; a real take ends quiet even with no silence after it. */
+const DECAY_SEC = 0.08;
 
 const BASE_HZ = 280;
 const STEP_HZ = 60;
@@ -38,6 +40,8 @@ export interface TakeShape {
   speechSec: number;
   leadSilenceSec: number;
   tailSilenceSec: number;
+  /** The sound stops at full level: no decay. With no tail silence, a take that was cut off. */
+  cutOff?: boolean;
 }
 
 /** Renders a take as a 16-bit mono WAV file. */
@@ -47,6 +51,7 @@ export function synthesizeTake(shape: TakeShape): Uint8Array {
   const tail = Math.round(shape.tailSilenceSec * SAMPLE_RATE);
   const total = lead + speech + tail;
   const fade = Math.max(1, Math.round(FADE_SEC * SAMPLE_RATE));
+  const decay = Math.max(1, Math.round(DECAY_SEC * SAMPLE_RATE));
   const hz = toneFrequency(shape.take);
 
   const header = 44;
@@ -70,7 +75,8 @@ export function synthesizeTake(shape: TakeShape): Uint8Array {
   view.setUint32(40, total * 2, true);
 
   for (let i = 0; i < speech; i += 1) {
-    const envelope = Math.min(1, i / fade, (speech - 1 - i) / fade);
+    const ending = shape.cutOff === true ? 1 : (speech - 1 - i) / decay;
+    const envelope = Math.min(1, i / fade, ending);
     const sample = AMPLITUDE * envelope * Math.sin((2 * Math.PI * hz * i) / SAMPLE_RATE);
     view.setInt16(header + (lead + i) * 2, Math.round(sample * 32767), true);
   }

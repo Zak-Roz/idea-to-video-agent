@@ -11,7 +11,7 @@ AGENT_CMD=claude npm run agent:build
 
 ```text
 person      writes SPEC.md, the contract types, the fake providers and the
-            acceptance tests; reviews them; locks them with a git tag (contract-v3 now)
+            acceptance tests; reviews them; locks them with a git tag (contract-v4 now)
                |
 runner      preflight: clean tree, tag present, protected files match the tag
                |
@@ -93,6 +93,7 @@ in through the contract, in the strongest form it can take:
 | Behaviour the fake providers can show | An acceptance criterion | The gate then holds it for every later session |
 | Behaviour they cannot show (the real gateway, a hung process) | A rule in `SPEC.md`, with a unit test asked for in a brief | The reviewer has a sentence to hold the code against |
 | Anything smaller | A line in a brief | It reaches the agent once and is on record |
+| What a live call showed | A change to the fake provider, so that it refuses or returns the same, and a criterion on top | The agent never has a key; the fakes are the only providers it meets |
 
 A brief is a Markdown file under `harness/briefs/`, locked by the tag like the
 rest of the contract, and added to the prompt of every session of a run with
@@ -100,6 +101,13 @@ rest of the contract, and added to the prompt of every session of a run with
 a brief that is not part of the tag. Contract v3 was made this way, from a
 line-by-line read of the first implementation: three criteria (AC-19 to AC-21),
 two rules in section 8 of `SPEC.md`, and `harness/briefs/01-owner-review.md`.
+
+Contract v4 came from the first calls with a real key (2026-12-10). The
+implementation met 21 of 21 criteria and could not have made a video: the
+fakes accepted three requests the real providers refuse. Section 11 of
+`SPEC.md` now records what was seen, the fakes copy it, three limits were
+measured again on real output, and `harness/briefs/02-live-spike.md` covers
+the gateway, which no fake can check.
 
 ## What was checked, and how
 
@@ -148,6 +156,10 @@ lists every session.
 - A green gate is not a finished product. The first implementation met every
   criterion while its resume command did nothing after a failed gate, because
   no criterion asked. Reading the code found that; the gate could not.
+- The fakes are a model of the providers, and were wrong where nobody had
+  looked. Only a live call finds that. Each live finding is turned into fake
+  behaviour, so the same mistake cannot pass the gate twice; a new kind of
+  mistake still can.
 - The OpenRouter adapters cannot be verified offline. The agent writes them
   from the documentation; the live criteria (AC-L1 to AC-L4) are run by a
   person with a key. This is the largest gap in the autonomy.

@@ -84,6 +84,14 @@ export interface TtsRequest {
 export interface TtsResponse extends Billed {
   audio: Uint8Array;
   format: "wav" | "mp3";
+  /**
+   * An HTTPS address that serves exactly `audio`, with no redirect in front
+   * of it. The talking-video model fetches the take from here: it accepts
+   * audio only as a link (SPEC.md, section 11).
+   */
+  remoteUrl: string;
+  /** ISO time after which `remoteUrl` no longer works. */
+  remoteUrlExpiresAt: string;
 }
 
 export interface TtsProvider {
@@ -136,17 +144,23 @@ interface VideoRequestBase {
   /** Absolute path of the keyframe the clip starts from. */
   imagePath: string;
   aspectRatio: "9:16";
-  /** Provider label such as "480p" or "720p". */
-  resolution: string;
+  /**
+   * `draft`: the lowest resolution the model offers. `final`: 720p, or the
+   * lowest one the model offers above it. The provider knows what each model
+   * offers; the pipeline does not name resolutions.
+   */
+  quality: "draft" | "final";
   attempt: number;
 }
 
 /** A person in the keyframe speaks the given audio on camera. */
 export interface AudioDrivenVideoRequest extends VideoRequestBase {
   kind: "audio_driven";
-  /** Absolute path of the padded take. */
+  /** Absolute path of the raw take: the local copy of what `audioUrl` serves. */
   audioPath: string;
-  /** Length of that audio; the clip is expected to be this long. */
+  /** `TtsResponse.remoteUrl` of that take. It must not have run out. */
+  audioUrl: string;
+  /** Length of that audio; the clip is expected to be about this long. */
   durationSec: number;
   prompt?: string;
 }
@@ -177,7 +191,10 @@ export interface ModelConfig {
   /** Vision and audio judge; a different model family from the generators. */
   judge: string;
   speech: string;
-  /** At least two voices; the third speech attempt uses a different one. */
+  /**
+   * At least two voices, named as the speech model's catalog names them; the
+   * third speech attempt uses a different one.
+   */
   voices: readonly [string, string, ...string[]];
   recognizers: readonly [string, string];
   recognizerTieBreak: string;
@@ -187,8 +204,8 @@ export interface ModelConfig {
 }
 
 export interface PreflightProblem {
-  kind: "missing_key" | "unknown_model" | "unreachable";
-  /** Names the variable or the model slug, for the message shown to the user. */
+  kind: "missing_key" | "unknown_model" | "unknown_voice" | "unreachable";
+  /** Names the variable, the model slug or the voice, for the message shown to the user. */
   detail: string;
 }
 
