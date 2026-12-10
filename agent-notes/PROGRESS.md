@@ -4,6 +4,34 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 17 (SPEC v0.7, contract v7: the scene's own sound)
+
+**Done.** `npm run verify`: **24 of 24**, 72 unit tests. Owner brief of
+2026-12-10 (scene sound), all eight points; reasons in `DECISIONS.md`,
+session 17 (including how the steadiest stretch is found):
+
+1. `RunRequest.sceneSound` / `--no-sound` -> `RunOptions.sceneSound` (stored in
+   `input.json`); the establishing request carries `sound`.
+2. `src/stages/scene-sound.ts`: checks the clip's sound, writes
+   `sound/scene.wav`, `sound/loop.wav`, `sound/bed.wav` (all listed as media).
+3. Soft gate `sound.no_speech` via `checkVerbatim(..., "")`.
+4. `withoutSoundNotes` / `wordsWithoutSoundNotes` in `src/core/text.ts`.
+5. Assembly attempt 2 (and later) builds without the bed.
+6. `renderTimeline` mixes to `sound/mix.wav`, then sets loudness on the mix.
+7. Gateway: `generate_audio: request.sound`; unit test in
+   `gateway-requests.test.ts`.
+8. Keyframe judge: `mouthClosed` only warns.
+
+New unit tests: `test/unit/scene-sound.test.ts`.
+
+**Next.** A live run with sound: confirm the real clip's AAC track decodes,
+that the recognizers' notes on the real bed are stripped (formats seen live:
+`[background noise]`, `[sighs]`), and listen to the loop seam.
+
+**What cost time.** ffmpeg `asplit` feeding a chain of `acrossfade` ends after
+the first copy (output 0.9 s instead of 3.9 s); give each copy its own `-i`.
+The run's `sound/` directory must be created before ffmpeg writes into it.
+
 ## Session 16 (review of session 15 answered)
 
 **Done.** `npm run verify`: **23 of 23**, unit tests extended. Review findings

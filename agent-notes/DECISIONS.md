@@ -320,3 +320,47 @@ assumed. **The next live run should look at the "assumed" items first.**
   retried only when it cannot have reached the provider (now true after the
   fix above). Stated in its doc comment in `src/index.ts`. The pipeline's own
   final QC runs through `RunContext` with cache, cap and cost events. (9, 10)
+
+## Session 17 (SPEC v0.7, owner brief: the scene's own sound under the film)
+
+- **How the steadiest stretch is found.** ffmpeg measures the clip's sound,
+  mixed to mono, in 0.1 s windows (`asetnsamples` + `astats` RMS level,
+  printed by `ametadata`; `levelProfile` in `src/core/media.ts`). Every run of
+  15 consecutive windows (1.5 s) is a candidate; a candidate with any window
+  under -70 dBFS is left out, so digital silence never counts as steady. The
+  candidate whose window levels have the smallest standard deviation (in dB)
+  wins, the earliest on a tie (`steadiestStretch` in
+  `src/stages/scene-sound.ts`). A stretch that holds an event has a large
+  spread, so the event is never looped. No audible stretch: no bed. (4)
+- **The bed's level comes from that stretch:** its integrated loudness
+  (ffmpeg `ebur128` on `sound/loop.wav`) is brought to -35 LUFS, and the same
+  gain is used on the clip's sound under the first shot, so a loud event keeps
+  its place and does not lower the rest. (4)
+- **Bed layout:** the clip's sound up to the cut; the loop (repeated with
+  0.3 s equal-power `qsin` crossfades, 3.5 dB lower) crossfades in over the
+  last 0.3 s before the cut; 0.5 s fade-in, 0.8 s fade-out; mono 48 kHz WAV
+  exactly as long as the film. Each loop copy is a separate ffmpeg input:
+  `asplit` into a chain of `acrossfade` silently ends after the first copy. (4)
+- **Mix, then loudness.** `renderTimeline` first writes `sound/mix.wav` (float
+  WAV: the take brought to the target loudness, the bed as made), measures it,
+  then applies one gain and, if needed, the limiter in the final encode. (4, 7.5)
+- **The check lives in the assemble stage, first build only.** Gate
+  `sound.no_speech` (stage `assemble`, soft): `checkVerbatim` with `""` as the
+  line, so two recognizers with nothing but notes pass and the tie-break is
+  asked only when they disagree. `warn` on words, on a clip with no audio
+  stream, on a recognizer failure (`ProviderError`), and on any error building
+  the bed. Every build after the first (the second attempt, and builds after
+  `--resume`) is without a bed: the bed is what the second build removes. (4, 8)
+- **Sound notes are stripped in `compareVerbatim` from the transcript only**
+  (`withoutSoundNotes`); `normalizeTranscript` is unchanged, so the line is
+  never touched. Word timings are filtered in `checkVerbatim`
+  (`wordsWithoutSoundNotes`), so `speechSpan` and truncation never see a note.
+  The stored transcript keeps the recognizer's raw text. (7.1)
+- **`--no-sound` with `--resume` exits 2:** a resumed run keeps the
+  `sceneSound` stored in `input.json` (default true for runs stored before v0.7).
+  (3)
+- **The establishing prompt asks for the place's natural sound** "with no
+  single voice standing out, no speech and no music" (SPEC 11 says that wording
+  gave a murmur no recognizer heard words in). (4, 11)
+- **Mouth question only warns** on any answer other than `yes`; `unsure`
+  still fails on face fully visible and roughly frontal. (7.3)
