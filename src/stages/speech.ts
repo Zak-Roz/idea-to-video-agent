@@ -10,6 +10,7 @@ import type {
   MediaRef,
   Script,
   SpeechTake,
+  VoiceKind,
 } from "../contracts/index.js";
 import { ATTEMPTS, LIMITS, PronunciationJudgeSchema, ProviderError } from "../contracts/index.js";
 import { StageFailure } from "../core/errors.js";
@@ -24,12 +25,15 @@ export function safeName(model: string): string {
   return model.replace(/[^A-Za-z0-9._-]+/g, "_");
 }
 
-export function chooseVoices(script: Script, voices: readonly string[]): [string, string] {
-  const primary = voices.includes(script.character.voice)
-    ? script.character.voice
-    : (voices[0] ?? script.character.voice);
-  const alternate = voices.find((voice) => voice !== primary) ?? primary;
-  return [primary, alternate];
+/**
+ * The two voices of the kind the script asked for: the first and the second.
+ * A voice of the other kind is never returned (SPEC.md, section 8, v0.6).
+ */
+export function chooseVoices(
+  script: Script,
+  voices: Readonly<Record<VoiceKind, readonly [string, string]>>,
+): readonly [string, string] {
+  return voices[script.character.voiceKind];
 }
 
 /**

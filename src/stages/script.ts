@@ -4,7 +4,7 @@
  * and its value is frozen once the script passes its gates.
  */
 import type { z } from "zod";
-import type { GateName, Line, Script } from "../contracts/index.js";
+import type { GateName, Line, ModelConfig, Script } from "../contracts/index.js";
 import {
   ATTEMPTS,
   LIMITS,
@@ -19,6 +19,8 @@ import type { RunContext } from "../core/run-context.js";
 import { countWords, describeFindings, lintPronunciation } from "../core/text.js";
 import { makeLine } from "./intake.js";
 
+type VoiceConfig = ModelConfig["voices"];
+
 export const SHOT_IDS = { establishing: "establishing", dialogue: "dialogue" } as const;
 
 const SYSTEM = [
@@ -30,12 +32,7 @@ const SYSTEM = [
   "Answer only with the JSON object the schema asks for.",
 ].join("\n");
 
-function scriptPrompt(
-  idea: string,
-  line: Line | null,
-  voices: readonly string[],
-  feedback: string[],
-): string {
+function scriptPrompt(idea: string, line: Line | null, feedback: string[]): string {
   const parts = [`Idea: ${idea}`, ""];
   if (line !== null) {
     parts.push(
@@ -51,7 +48,11 @@ function scriptPrompt(
       "read, live, content, close, wind, tear).",
     );
   }
-  parts.push("", `Choose the character's voice from: ${voices.join(", ")}.`);
+  parts.push(
+    "",
+    'In "character.voiceKind" say which kind of voice suits the character as described:',
+    '"female" or "male".',
+  );
   if (feedback.length > 0) {
     parts.push("", "The previous answer was rejected. Fix these problems:");
     for (const item of feedback) parts.push(`- ${item}`);
@@ -65,13 +66,14 @@ function schemaIssues(error: z.ZodError): string {
     .join("; ");
 }
 
-function toScript(output: ScriptOutputQuoted, lineId: string, voices: readonly string[]): Script {
-  const voice = voices.includes(output.character.voice) ? output.character.voice : voices[0];
+function toScript(output: ScriptOutputQuoted, lineId: string, voices: VoiceConfig): Script {
+  const voiceKind = output.character.voiceKind;
   return {
     logline: output.logline,
     character: {
       description: output.character.description,
-      voice: voice ?? output.character.voice,
+      voiceKind,
+      voice: voices[voiceKind][0],
     },
     setting: output.setting,
     style: output.style,
@@ -122,7 +124,7 @@ export async function scriptStage(
           task: "script",
           model: ctx.models.script,
           system: SYSTEM,
-          prompt: scriptPrompt(idea, quotedLine, voices, feedback),
+          prompt: scriptPrompt(idea, quotedLine, feedback),
           schema,
         },
         attempt,

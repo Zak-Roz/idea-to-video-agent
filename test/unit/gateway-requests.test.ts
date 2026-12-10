@@ -11,7 +11,7 @@ import { DEFAULT_MODELS } from "../../src/config/models.js";
 import { ProviderError, type VideoRequest } from "../../src/contracts/index.js";
 import { pickResolution, videoEstimateFromSkus } from "../../src/providers/openrouter/catalog.js";
 import { createOpenRouterGateway } from "../../src/providers/openrouter/gateway.js";
-import { voiceFor } from "../../src/stages/speech.js";
+import { chooseVoices, voiceFor } from "../../src/stages/speech.js";
 import { fixture, json, standInNetwork } from "./stand-in-network.js";
 
 const SIGNED = "https://openrouter.ai/api/v1/storage/signed/take-abc";
@@ -394,7 +394,7 @@ describe("preflight", () => {
     const network = standInNetwork({});
     const problems = await gatewayOn(network).preflight({
       ...DEFAULT_MODELS,
-      voices: ["sarah", "Rachel"],
+      voices: { female: ["sarah", "jessica"], male: ["george", "Rachel"] },
     });
     expect(problems).toEqual([{ kind: "unknown_voice", detail: "Rachel" }]);
   });
@@ -404,5 +404,14 @@ describe("speech voices", () => {
   it("gives every set of three attempts two in the first voice and one in the other", () => {
     const voices = [1, 2, 3, 4, 5, 6].map((attempt) => voiceFor(attempt, "sarah", "george"));
     expect(voices).toEqual(["sarah", "sarah", "george", "sarah", "sarah", "george"]);
+  });
+
+  it("takes both voices of the kind the script asked for, never the other kind", () => {
+    const script = (voiceKind: "female" | "male") =>
+      ({ character: { description: "x", voiceKind, voice: "ignored" } }) as Parameters<
+        typeof chooseVoices
+      >[0];
+    expect(chooseVoices(script("male"), DEFAULT_MODELS.voices)).toEqual(["george", "brian"]);
+    expect(chooseVoices(script("female"), DEFAULT_MODELS.voices)).toEqual(["sarah", "jessica"]);
   });
 });

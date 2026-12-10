@@ -740,7 +740,7 @@ export function createOpenRouterGateway(options: OpenRouterOptions): ProviderGat
     // A catalog entry that lists no voices cannot rule one out.
     const offered: Set<string> | null = speechVoices;
     if (offered !== null) {
-      for (const voice of models.voices) {
+      for (const voice of [...models.voices.female, ...models.voices.male]) {
         if (!offered.has(voice)) problems.push({ kind: "unknown_voice", detail: voice });
       }
     }

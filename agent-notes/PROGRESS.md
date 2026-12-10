@@ -4,6 +4,28 @@ Kept by the implementing agent, for the next session. Newest entry first.
 Each entry: what is done, what is next, what cost time and should not be
 rediscovered.
 
+## Session 14 (contract v6: the voice suits the character)
+
+**Done.** `npm run verify`: **23 of 23**, 60 unit tests. Owner brief of
+2026-12-10 (voice) carried out, all four points:
+
+1. The script prompt asks for `character.voiceKind` ("female" or "male") as
+   suits the character described; it names no voice.
+2. `chooseVoices` returns the two voices of that kind; `voiceFor` gives two
+   attempts in the first and one in the second per set, resumes included.
+   The other kind is never used.
+3. `DEFAULT_MODELS.voices`: female `sarah`, `jessica`; male `george`, `brian`.
+4. Preflight checks all four; the unknown-voice unit test now puts `Rachel`
+   among the male voices. New unit test for `chooseVoices`.
+
+Sound other than the voice was left alone (music is being decided elsewhere).
+
+**Next.** A live run with a male character to confirm `voiceKind` comes back
+sensibly from the real script model; nothing open on the offline side.
+
+**What cost time.** Nothing. The typecheck errors listed by the runner were
+the whole map of what to change.
+
 ## Session 13 (review of session 12 answered; contract v5)
 
 **Done.** `npm run verify`: **22 of 22**, 59 unit tests. Both BLOCKING findings

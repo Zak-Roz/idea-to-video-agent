@@ -8,7 +8,7 @@ export const DEFAULT_MODELS: ModelConfig = {
   script: "anthropic/claude-sonnet-5.5",
   judge: "google/gemini-3.5-flash",
   speech: "elevenlabs/eleven-v3",
-  voices: ["sarah", "george"],
+  voices: { female: ["sarah", "jessica"], male: ["george", "brian"] },
   recognizers: ["elevenlabs/scribe-v2", "openai/whisper-large-v3"],
   recognizerTieBreak: "assemblyai/universal-3-6-pro",
   keyframes: "google/gemini-nano-banana-2.1",
@@ -22,7 +22,7 @@ export function modelsByRole(models: ModelConfig): Record<string, string> {
     script: models.script,
     judge: models.judge,
     speech: models.speech,
-    voices: models.voices.join(", "),
+    voices: allVoices(models).join(", "),
     recognizerA: models.recognizers[0],
     recognizerB: models.recognizers[1],
     recognizerTieBreak: models.recognizerTieBreak,
@@ -32,4 +32,9 @@ export function modelsByRole(models: ModelConfig): Record<string, string> {
     establishingClip: models.establishingClip.primary,
     establishingClipFallback: models.establishingClip.fallback,
   };
+}
+
+/** Every configured voice, female first, in configuration order. */
+export function allVoices(models: ModelConfig): string[] {
+  return [...models.voices.female, ...models.voices.male];
 }

@@ -289,3 +289,15 @@ assumed. **The next live run should look at the "assumed" items first.**
   other "Not verified" items (talking-model `prompt`, `expires_at` forms,
   generation record timing, link accessibility, real billing) still need the
   first live run; they are the "assumed" list of session 8.
+
+## Session 14 (SPEC v0.6, owner brief: the voice has to suit the character)
+
+- **The voice is looked up, never chosen.** `Script.character.voice` is
+  `models.voices[voiceKind][0]`; the speech stage takes the pair
+  `models.voices[voiceKind]` (`chooseVoices`) and `voiceFor` keeps the 2 + 1
+  pattern per set. There is no fallback to the other kind anywhere, so a bad
+  `voiceKind` can only come from the schema, which rejects it. (6, 8)
+- **The manifest records the four voices as one string,** female then male,
+  in configuration order (`allVoices` in `src/config/models.ts`). (9)
+- **Preflight checks all four voices** against the speech model's catalog;
+  a catalog entry that lists no voices still rules none out. (10, 11)

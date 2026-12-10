@@ -19,7 +19,7 @@ async function context(): Promise<RunContext> {
     script: "m/script",
     judge: "m/judge",
     speech: "m/speech",
-    voices: ["a", "b"],
+    voices: { female: ["a", "b"], male: ["c", "d"] },
     recognizers: ["m/stt-a", "m/stt-b"],
     recognizerTieBreak: "m/stt-c",
     keyframes: "m/image",
