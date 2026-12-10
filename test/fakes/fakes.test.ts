@@ -97,6 +97,15 @@ describe("fake speech and recognizers", () => {
     );
   });
 
+  it("a complete take with no silence at all after its sound still ends quiet enough", async () => {
+    const w = world({ takes: { calls: [{ tailSilenceSec: 0 }] } });
+    const path = await takeFile(w, "no-tail.wav");
+    const drop = await endDropDb(path, LIMITS.truncationWindowSec);
+    expect(drop).toBeGreaterThan(LIMITS.truncationMinDropDb + 2);
+    // It is the hard case on purpose: not far above the limit.
+    expect(drop).toBeLessThan(LIMITS.truncationMinDropDb + 6);
+  });
+
   it("a take that was cut off ends loud, and still has all its words", async () => {
     const w = world({ takes: { calls: [{ cutOff: true }] } });
     const path = await takeFile(w, "cut.wav");

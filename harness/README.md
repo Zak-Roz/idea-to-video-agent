@@ -11,7 +11,7 @@ AGENT_CMD=claude npm run agent:build
 
 ```text
 person      writes SPEC.md, the contract types, the fake providers and the
-            acceptance tests; reviews them; locks them with a git tag (contract-v4 now)
+            acceptance tests; reviews them; locks them with a git tag (contract-v5 now)
                |
 runner      preflight: clean tree, tag present, protected files match the tag
                |
@@ -108,6 +108,13 @@ fakes accepted three requests the real providers refuse. Section 11 of
 `SPEC.md` now records what was seen, the fakes copy it, three limits were
 measured again on real output, and `harness/briefs/02-live-spike.md` covers
 the gateway, which no fake can check.
+
+Contract v5 is one number. A new case in AC-06 could not pass under the rule
+SPEC v0.5 itself states: the fake take it used died away too fast. The agent
+implemented the rule as written, wrote the arithmetic into
+`agent-notes/CONTRACT-ISSUES.md`, and left the test red; the runner stopped
+after three sessions with no new criterion. The fake's decay was lengthened
+and the fakes' own tests now cover that case.
 
 ## What was checked, and how
 
