@@ -1,0 +1,203 @@
+{
+  "startedAt": "2026-12-10T10:32:39.900Z",
+  "commit": "cb9f024",
+  "set": "evals/golden.jsonl",
+  "maxCostUsd": 1.5,
+  "budgetUsd": 5,
+  "skippedForBudget": [],
+  "summary": {
+    "ideas": 6,
+    "asExpected": 6,
+    "videosExpected": 6,
+    "videosMade": 6,
+    "passRate": 1,
+    "totalCostUsd": 3.073,
+    "costPerVideoUsd": 0.512,
+    "wallSecPerVideo": 276,
+    "attemptsPerStage": {
+      "intake": 1,
+      "script": 1,
+      "speech": 1.5,
+      "keyframes": 2,
+      "shots": 2,
+      "assemble": 1,
+      "final-qc": 1,
+      "report": 1
+    },
+    "failedGates": []
+  },
+  "results": [
+    {
+      "id": "q-lighthouse",
+      "mode": "quoted",
+      "expect": "pass",
+      "asExpected": true,
+      "exitCode": 0,
+      "status": "passed",
+      "runId": "20261210-100504-564a90",
+      "wallSec": 288.5,
+      "costUsd": 0.384926,
+      "finalSec": 9.3,
+      "line": "Meet me at the old lighthouse before midnight",
+      "attempts": {
+        "intake": 1,
+        "script": 1,
+        "speech": 1,
+        "keyframes": 2,
+        "shots": 2,
+        "assemble": 1,
+        "final-qc": 1,
+        "report": 1
+      },
+      "notPassed": [],
+      "failure": null
+    },
+    {
+      "id": "q-number",
+      "mode": "quoted",
+      "expect": "pass",
+      "asExpected": true,
+      "exitCode": 0,
+      "status": "passed",
+      "runId": "20261210-100952-aa7cdb",
+      "wallSec": 231.5,
+      "costUsd": 0.447783,
+      "finalSec": 9.833333,
+      "line": "I've waited 20 years for this, and I don't regret a single day",
+      "attempts": {
+        "intake": 1,
+        "script": 1,
+        "speech": 2,
+        "keyframes": 2,
+        "shots": 2,
+        "assemble": 1,
+        "final-qc": 1,
+        "report": 1
+      },
+      "notPassed": [
+        {
+          "gate": "script.lint",
+          "verdict": "warn",
+          "attempt": 1
+        },
+        {
+          "gate": "speech.truncation",
+          "verdict": "fail",
+          "attempt": 1
+        }
+      ],
+      "failure": null
+    },
+    {
+      "id": "q-long",
+      "mode": "quoted",
+      "expect": "pass",
+      "asExpected": true,
+      "exitCode": 0,
+      "status": "passed",
+      "runId": "20261210-101344-b468ee",
+      "wallSec": 242.1,
+      "costUsd": 0.778441,
+      "finalSec": 15.033333,
+      "line": "If the storm turns before sunrise we lose the mast, the nets and every last crate, so wake the others, tie down what you can, and pray the old engine starts",
+      "attempts": {
+        "intake": 1,
+        "script": 1,
+        "speech": 1,
+        "keyframes": 2,
+        "shots": 2,
+        "assemble": 1,
+        "final-qc": 1,
+        "report": 1
+      },
+      "notPassed": [],
+      "failure": null
+    },
+    {
+      "id": "g-barista",
+      "mode": "generated",
+      "expect": "pass",
+      "asExpected": true,
+      "exitCode": 0,
+      "status": "passed",
+      "runId": "20261210-101746-0de734",
+      "wallSec": 439.3,
+      "costUsd": 0.410141,
+      "finalSec": 9.1,
+      "line": "Well, little guy, looks like you're coming home with me tonight.",
+      "attempts": {
+        "intake": 1,
+        "script": 1,
+        "speech": 1,
+        "keyframes": 2,
+        "shots": 2,
+        "assemble": 1,
+        "final-qc": 1,
+        "report": 1
+      },
+      "notPassed": [],
+      "failure": null
+    },
+    {
+      "id": "g-detective",
+      "mode": "generated",
+      "expect": "pass",
+      "asExpected": true,
+      "exitCode": 0,
+      "status": "passed",
+      "runId": "20261210-102505-53bf11",
+      "wallSec": 215,
+      "costUsd": 0.487185,
+      "finalSec": 9.5,
+      "line": "Three hours searching this miserable alley, and the necklace was in my own pocket the whole time.",
+      "attempts": {
+        "intake": 1,
+        "script": 1,
+        "speech": 1,
+        "keyframes": 2,
+        "shots": 2,
+        "assemble": 1,
+        "final-qc": 1,
+        "report": 1
+      },
+      "notPassed": [],
+      "failure": null
+    },
+    {
+      "id": "g-astronaut",
+      "mode": "generated",
+      "expect": "pass",
+      "asExpected": true,
+      "exitCode": 0,
+      "status": "passed",
+      "runId": "20261210-102840-6888f5",
+      "wallSec": 240.5,
+      "costUsd": 0.56482,
+      "finalSec": 10.8,
+      "line": "Well, old friend, you grew another tomato today, and honestly, you are the best company I have up here.",
+      "attempts": {
+        "intake": 1,
+        "script": 1,
+        "speech": 3,
+        "keyframes": 2,
+        "shots": 2,
+        "assemble": 1,
+        "final-qc": 1,
+        "report": 1
+      },
+      "notPassed": [
+        {
+          "gate": "speech.truncation",
+          "verdict": "fail",
+          "attempt": 1
+        },
+        {
+          "gate": "speech.truncation",
+          "verdict": "fail",
+          "attempt": 2
+        }
+      ],
+      "failure": null
+    }
+  ]
+}

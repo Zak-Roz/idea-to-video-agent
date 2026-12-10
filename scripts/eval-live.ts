@@ -17,7 +17,7 @@
  * It knows the pipeline only through its contract: the command line and the
  * manifest a run leaves behind. Owner tooling; no agent session runs it.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { EXIT, type Manifest, ManifestSchema } from "../src/contracts/index.js";
@@ -58,6 +58,18 @@ interface IdeaResult {
 function option(argv: string[], flag: string, fallback: string): string {
   const index = argv.indexOf(flag);
   return index === -1 ? fallback : (argv[index + 1] ?? fallback);
+}
+
+/** The commit the evaluated pipeline was at, so that two result files can be told apart. */
+function currentCommit(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    return "unknown";
+  }
 }
 
 function redact(text: string): string {
@@ -259,6 +271,7 @@ async function main(): Promise<number> {
   const startedAt = new Date().toISOString();
   const report = {
     startedAt,
+    commit: currentCommit(),
     set: setPath.slice(ROOT.length + 1),
     maxCostUsd,
     budgetUsd,
