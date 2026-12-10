@@ -15,8 +15,14 @@ import { run } from "../support/media.js";
 export const SAMPLE_RATE = 24_000;
 const AMPLITUDE = 0.5;
 const FADE_SEC = 0.005;
-/** A spoken word dies away; a real take ends quiet even with no silence after it. */
-const DECAY_SEC = 0.08;
+/**
+ * A spoken word dies away; a real take ends quiet even with no silence after
+ * it. With a decay this long, the last 60 ms of a take that has no silence at
+ * all after its sound are about 12 dB below the take, as the quietest-ending
+ * real takes were (11 and 15 dB). A shorter decay would put a complete take
+ * under the truncation limit.
+ */
+const DECAY_SEC = 0.15;
 
 const BASE_HZ = 280;
 const STEP_HZ = 60;
