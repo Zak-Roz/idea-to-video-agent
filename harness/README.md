@@ -11,7 +11,7 @@ AGENT_CMD=claude npm run agent:build
 
 ```text
 person      writes SPEC.md, the contract types, the fake providers and the
-            acceptance tests; reviews them; locks them with a git tag (contract-v5 now)
+            acceptance tests; reviews them; locks them with a git tag (contract-v6 now)
                |
 runner      preflight: clean tree, tag present, protected files match the tag
                |
@@ -115,6 +115,12 @@ implemented the rule as written, wrote the arithmetic into
 `agent-notes/CONTRACT-ISSUES.md`, and left the test red; the runner stopped
 after three sessions with no new criterion. The fake's decay was lengthened
 and the fakes' own tests now cover that case.
+
+Contract v6 came from a person watching the videos. Eight live runs had passed
+every gate; in one a man spoke in a woman's voice, because the rule for a
+rejected take was "use the other voice" and there were only two. The script
+model now names a kind of voice instead of a voice, the configuration has a
+pair of voices for each kind, and AC-23 replays the case that went wrong.
 
 ## What was checked, and how
 

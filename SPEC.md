@@ -1,6 +1,6 @@
 # SPEC: idea-to-video agent (PoC)
 
-Status: v0.5, 2026-12-10. Section 11 is what a live spike with a real key
+Status: v0.6, 2026-12-10. Section 11 is what a live spike with a real key
 showed. The whole document is the contract the implementation is tested
 against.
 
@@ -20,6 +20,10 @@ real providers, for half a dollar. Three requests the implementation made were
 refused, and three limits of this document turned out to be ones no real
 output could meet. The guesses are replaced by what was seen, and the fake
 providers now behave as the real ones did. Changes are marked "(v0.5)".
+
+v0.6 follows the first time a person watched the results. Eight videos passed
+every gate; in one of them a man spoke in a woman's voice. Changes are marked
+"(v0.6)".
 
 ## 1. Purpose
 
@@ -128,7 +132,8 @@ path and hash, never embedded. Key fields:
 type Line      = { id: string; text: string; sha256: string; source: "quoted" | "generated" };
 type Brief     = { runId: string; idea: string; line: Line | null; language: "en" };
 type Script    = { logline: string;
-                   character: { description: string; voice: string };
+                   character: { description: string;
+                                voiceKind: "female" | "male"; voice: string };
                    setting: string; style: string;
                    shots: [EstablishingShot, DialogueShot] };
 type EstablishingShot = { id: string; kind: "establishing"; action: string; camera: string };
@@ -305,7 +310,7 @@ far more than a new question.
 | Stage | Attempts | What changes between attempts | Fallback | When exhausted |
 |-------|----------|-------------------------------|----------|----------------|
 | script | 3 | gate findings are fed back | none | exit 1 |
-| speech | 3 | new take; third attempt uses another voice | none | exit 1 |
+| speech | 3 | new take; the third attempt uses the other voice of the same kind | none | exit 1 |
 | keyframes | 3 per shot | judge findings are fed back | none | exit 1 |
 | dialogue clip | 2 on primary, 1 on fallback | new generation | second audio-driven model | exit 1 |
 | establishing clip | 2 on primary, 1 on fallback | new generation | second video model | exit 1 |
@@ -338,6 +343,14 @@ far more than a new question.
   kind `timeout`, which is not retried as a transport error. Known limit: such
   an attempt is recorded as costing nothing although the provider may have
   charged for the job.
+- **The voice suits the character (v0.6).** The script names the kind of
+  voice, female or male; it is not shown voice names and does not return one.
+  The configuration has two voices of each kind. A set of three speech
+  attempts uses the first voice of the kind twice and the second once, and
+  every later set does the same. No take is ever made in a voice of the other
+  kind. v0.5 had two voices in all, one of each kind, and its third attempt
+  took "another voice": a man whose first two takes were rejected got the
+  woman's.
 - **Tools have a time limit (v0.4).** An ffmpeg or ffprobe process that has
   not finished in 120 s (`LIMITS.toolTimeoutSec`) is killed. That is a crash,
   not a failed gate.
@@ -418,7 +431,7 @@ single config module. Defaults:
 |------|---------|----------|
 | script | `anthropic/claude-sonnet-5.5` | none |
 | vision and audio judge | `google/gemini-3.5-flash` | none |
-| speech | `elevenlabs/eleven-v3`, voices `sarah` and `george` | none |
+| speech | `elevenlabs/eleven-v3`; female voices `sarah`, `jessica`; male voices `george`, `brian` | none |
 | recognizers | `elevenlabs/scribe-v2`, `openai/whisper-large-v3` | tie-break: `assemblyai/universal-3-6-pro` |
 | keyframes | `google/gemini-nano-banana-2.1` | none |
 | dialogue clip | `heygen/avatar-iv` | `heygen/heygen-avatar-6-turbo` |
@@ -445,6 +458,9 @@ was refused.
   signed `url`, `expires_at` (24 hours later) and `media_type`; the URL
   redirects once to the storage host. A take has 0.04 to 0.12 s of silence
   before the first word and about 0.03 s after the last.
+  The catalog gives a voice a name and nothing else. Which kind a voice is
+  was established by ear: the audio judge called `sarah`, `jessica` and
+  `matilda` female and `george`, `brian` and `eric` male (v0.6).
 - **Talking clip.** `POST /videos` with the keyframe and the audio as
   `input_references` (`image_url`, `audio_url`). `frame_images` is refused
   ("does not support first_frame frame_images"). The audio must be an HTTPS
@@ -562,6 +578,7 @@ them one by one. AC-16 is the static part of the same command.
 | AC-20 | `--fresh` pays for every call again although an identical run is cached; the next identical run replays the fresh one; a crash inside a fresh run costs nothing extra (v0.4) | cost |
 | AC-21 | A judge that fails or answers outside its schema is asked again about the same artifact; with no verdict a hard gate fails without a replacement being generated, and the pronunciation check only warns (v0.4) | R7, cost |
 | AC-22 | The talking model is given the keyframe and the accepted take as an HTTPS link to the same bytes; a take whose link has run out is not taken from the cache and no clip is asked for with it; clips are asked for by quality (v0.5) | R7, cost |
+| AC-23 | The script names a kind of voice and no voice; every take of a run, the one that changes voice included, is in a voice of that kind (v0.6) | R7, R8 |
 
 Live criteria need the key and spend money. They run on request, under the
 cost cap.
@@ -596,6 +613,13 @@ met by an implementation that could not have made one video. In v0.5 the fakes
 refuse what the real providers refused and return what they returned (sizes,
 frame rates, stream order, a thumbnail stream, takes with no trailing
 silence), so the offline criteria now cover those requests too.
+
+And a fourth, which neither the tests nor the live gates could see. The first
+live evaluation passed six ideas out of six, and a person watching them heard
+a man speak in a woman's voice. No gate asked whether the voice suits the
+character, because nobody had thought it could fail. AC-23 holds the rule
+that failed; what it cannot hold is the next thing nobody has thought of,
+which is why AC-L4 stays a person's job.
 
 ## 14. Non-goals
 

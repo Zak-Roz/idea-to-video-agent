@@ -52,7 +52,7 @@ async function take(
 ): Promise<{ path: string; url: string; expiresAt: string }> {
   const response = await w.gateway.tts.synthesize({
     model: TEST_MODELS.speech,
-    voice: TEST_MODELS.voices[0],
+    voice: TEST_MODELS.voices.female[0],
     text,
     attempt: 1,
   });
@@ -405,7 +405,7 @@ describe("faults, costs and model output", () => {
     const w = world({ takes: { calls: [{ error: { kind: "transport", retryAfterSec: 2 } }] } });
     const request = {
       model: TEST_MODELS.speech,
-      voice: TEST_MODELS.voices[0],
+      voice: TEST_MODELS.voices.female[0],
       text: LINE,
       attempt: 1,
     };

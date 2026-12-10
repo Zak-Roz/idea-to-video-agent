@@ -385,7 +385,7 @@ export class FakeWorld {
           logline: "A lighthouse keeper sends a late sailor a warning.",
           character: {
             description: "A woman in her sixties with silver hair and a navy raincoat",
-            voice: this.models.voices[0],
+            voiceKind: "female",
           },
           setting: "The gallery of a stone lighthouse at dusk, dark sea below",
           style: "Cinematic, warm practical light, shallow depth of field",

@@ -87,9 +87,23 @@ export const DialogueShotSchema = z.object({
 });
 export type DialogueShot = z.infer<typeof DialogueShotSchema>;
 
+/**
+ * The kinds of voice a script can ask for. A model names the kind; the
+ * pipeline picks the voice, and never one of another kind.
+ */
+export const VOICE_KINDS = ["female", "male"] as const;
+export const VoiceKindSchema = z.enum(VOICE_KINDS);
+export type VoiceKind = z.infer<typeof VoiceKindSchema>;
+
 export const ScriptSchema = z.object({
   logline: z.string().min(1),
-  character: z.object({ description: z.string().min(1), voice: z.string().min(1) }),
+  character: z.object({
+    description: z.string().min(1),
+    /** The kind of voice the script asked for. */
+    voiceKind: VoiceKindSchema,
+    /** The first voice of that kind in the configuration. */
+    voice: z.string().min(1),
+  }),
   setting: z.string().min(1),
   style: z.string().min(1),
   shots: z.tuple([EstablishingShotSchema, DialogueShotSchema]),

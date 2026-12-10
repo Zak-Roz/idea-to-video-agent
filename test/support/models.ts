@@ -8,7 +8,10 @@ export const TEST_MODELS: ModelConfig = {
   script: "anthropic/claude-sonnet-5.5",
   judge: "google/gemini-3.5-flash",
   speech: "elevenlabs/eleven-v3",
-  voices: ["voice-primary", "voice-alternate"],
+  voices: {
+    female: ["voice-female-first", "voice-female-second"],
+    male: ["voice-male-first", "voice-male-second"],
+  },
   recognizers: ["elevenlabs/scribe-v2", "openai/whisper-large-v3"],
   recognizerTieBreak: "assemblyai/universal-3-6-pro",
   keyframes: "google/gemini-nano-banana-2.1",
