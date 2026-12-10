@@ -2,7 +2,7 @@
  * The command line (SPEC.md, section 3). The only module that reads the
  * environment.
  *
- *   npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh]
+ *   npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh] [--no-sound]
  *   npm run generate -- --resume <runId> [--max-cost <usd>]
  */
 import { resolve } from "node:path";
@@ -14,7 +14,7 @@ import { runPipeline } from "./run.js";
 
 const KEY_VARIABLE = "OPENROUTER_API_KEY";
 const USAGE =
-  'Usage: npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh]\n' +
+  'Usage: npm run generate -- "<idea>" [--max-cost <usd>] [--quality draft|final] [--fresh] [--no-sound]\n' +
   "       npm run generate -- --resume <runId> [--max-cost <usd>]";
 
 function fail(message: string): never {
@@ -33,6 +33,7 @@ async function main(): Promise<number> {
         "max-cost": { type: "string" },
         quality: { type: "string" },
         fresh: { type: "boolean" },
+        "no-sound": { type: "boolean" },
       },
     });
   } catch (error) {
@@ -46,6 +47,10 @@ async function main(): Promise<number> {
   const fresh = values.fresh === true;
   if (resume !== undefined && fresh) {
     fail("--fresh starts a new run and cannot be combined with --resume.");
+  }
+  const noSound = values["no-sound"] === true;
+  if (resume !== undefined && noSound) {
+    fail("--no-sound is for a new run; a resumed run keeps the sound it was started with.");
   }
   if (resume === undefined && positionals.length !== 1) {
     fail("Give the idea as one quoted argument.");
@@ -75,6 +80,7 @@ async function main(): Promise<number> {
       ...(maxCostUsd === undefined ? {} : { maxCostUsd }),
       ...(quality === undefined ? {} : { quality }),
       ...(fresh ? { fresh } : {}),
+      ...(noSound ? { sceneSound: false } : {}),
     },
     {
       gateway: createOpenRouterGateway({ apiKey, keyVariable: KEY_VARIABLE }),

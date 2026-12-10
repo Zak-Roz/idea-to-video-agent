@@ -34,6 +34,7 @@ beforeAll(async () => {
     prompt: "a harbour at dusk",
     durationSec: 4,
     attempt: 1,
+    sound: true,
   };
 });
 

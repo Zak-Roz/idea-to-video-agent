@@ -210,6 +210,44 @@ export async function measureLoudness(tools: Tools, path: string): Promise<Loudn
   return { integratedLufs: toNumber(integrated), truePeakDbtp: toNumber(peak) };
 }
 
+/**
+ * The RMS level (dBFS) of the first audio stream, mixed to mono, window by
+ * window from its start, as ffmpeg's `astats` measures it. Only whole windows
+ * are returned. Digital silence is -120.
+ */
+export async function levelProfile(
+  tools: Tools,
+  path: string,
+  windowSec: number,
+): Promise<number[]> {
+  const rate = 48_000;
+  const samples = Math.round(windowSec * rate);
+  const result = await runOrThrow(tools.ffmpeg, [
+    "-hide_banner",
+    "-nostats",
+    "-i",
+    path,
+    "-map",
+    "0:a:0",
+    "-ac",
+    "1",
+    "-af",
+    `aresample=${rate},asetnsamples=n=${samples}:p=1,` +
+      "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level," +
+      "ametadata=mode=print:key=lavfi.astats.Overall.RMS_level",
+    "-f",
+    "null",
+    "-",
+  ]);
+  const levels = [...result.stderr.matchAll(/lavfi\.astats\.Overall\.RMS_level=(-?[\d.]+|-inf)/g)]
+    .map((match) => (match[1] === "-inf" ? -120 : Math.max(-120, Number(match[1]))))
+    .filter((level) => Number.isFinite(level));
+  // With p=1 the last window is padded with silence: it is not a whole window.
+  const info = await probe(tools, path);
+  const whole = Math.floor((info.audio?.durationSec ?? info.durationSec) / windowSec + 1e-6);
+  return levels.slice(0, whole);
+}
+
 export interface Interval {
   startSec: number;
   endSec: number;

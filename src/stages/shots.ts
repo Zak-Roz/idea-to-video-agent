@@ -289,6 +289,7 @@ async function makeClip(
         kind: "image_to_video",
         prompt: args.prompt,
         durationSec: args.durationSec,
+        sound: ctx.options.sceneSound,
       };
     }
 
@@ -394,7 +395,12 @@ export async function shotsStage(
       keyframe: keyframe(establishingShot.id),
       kind: "image_to_video",
       models: ctx.models.establishingClip,
-      prompt: `${establishingShot.action}. Camera: ${establishingShot.camera}. ${script.style}. No speech, no text on screen.`,
+      prompt:
+        `${establishingShot.action}. Camera: ${establishingShot.camera}. ${script.style}. ` +
+        (ctx.options.sceneSound
+          ? "Only the natural sound of the place, with no single voice standing out, no speech and no music. "
+          : "") +
+        "No speech, no text on screen.",
       durationSec: establishingSec,
       take,
     },

@@ -243,7 +243,11 @@ function talking(
   };
 }
 
-function silent(model: string, quality: VideoRequest["quality"] = "draft"): VideoRequest {
+function silent(
+  model: string,
+  quality: VideoRequest["quality"] = "draft",
+  sound = false,
+): VideoRequest {
   return {
     kind: "image_to_video",
     model,
@@ -253,6 +257,7 @@ function silent(model: string, quality: VideoRequest["quality"] = "draft"): Vide
     attempt: 1,
     prompt: "A harbour at dusk.",
     durationSec: 6,
+    sound,
   };
 }
 
@@ -361,8 +366,15 @@ describe("the talking-clip request", () => {
   });
 });
 
-describe("the silent-clip request", () => {
-  it("gives the keyframe as the first frame, whole seconds and no audio", async () => {
+describe("the establishing-clip request", () => {
+  it("asks for the scene's sound when the request has sound (v0.7)", async () => {
+    for (const model of ["x-ai/grok-imagine-video-1.5-lite", "alibaba/wan-3.0"]) {
+      expect((await sentBody(silent(model, "draft", true))).generate_audio).toBe(true);
+      expect((await sentBody(silent(model, "draft", false))).generate_audio).toBe(false);
+    }
+  });
+
+  it("gives the keyframe as the first frame, whole seconds and no audio under --no-sound", async () => {
     const body = await sentBody(silent("x-ai/grok-imagine-video-1.5-lite"));
     expect(body).toEqual({
       model: "x-ai/grok-imagine-video-1.5-lite",

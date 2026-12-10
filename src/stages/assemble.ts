@@ -1,15 +1,21 @@
 /**
  * Stage 6, assemble (SPEC.md, sections 4 and 5). Deterministic: a `Timeline`
  * of the establishing clip then the dialogue clip, with the padded take
- * starting where the dialogue shot starts, rendered to 720 x 1280 at 30 fps
- * and brought to the target loudness.
+ * starting where the dialogue shot starts and, on the first build of a film
+ * with scene sound, the bed under the whole film (v0.7). Rendered to
+ * 720 x 1280 at 30 fps; the loudness is set on the mix, bed included.
  */
+import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { MediaRef, Script, ShotClip, SpeechTake, Timeline } from "../contracts/index.js";
 import { LIMITS } from "../contracts/index.js";
 import { BITEXACT, measureLoudness, runOrThrow } from "../core/media.js";
 import type { RunContext } from "../core/run-context.js";
+import { BED_PATH, makeSceneBed } from "./scene-sound.js";
 
 const FPS = LIMITS.finalFps;
+/** The film's sound before its loudness is set. */
+const MIX_PATH = "sound/mix.wav";
 /** Aim the limiter a little under the true-peak ceiling. */
 const PEAK_CEILING_DBTP = LIMITS.maxTruePeakDbtp - 0.5;
 
@@ -25,6 +31,7 @@ export function planTimeline(
   script: Script,
   clips: Record<string, ShotClip>,
   take: SpeechTake,
+  bedPath: string | null = null,
 ): Timeline {
   const [establishingShot, dialogueShot] = script.shots;
   const establishing = clips[establishingShot.id];
@@ -56,7 +63,10 @@ export function planTimeline(
         durationSec: round3(dialogueSec),
       },
     ],
-    audio: [{ src: take.paddedAudio.path, startSec: round3(establishingSec) }],
+    audio: [
+      { src: take.paddedAudio.path, startSec: round3(establishingSec) },
+      ...(bedPath === null ? [] : [{ src: bedPath, startSec: 0 }]),
+    ],
   };
 }
 
@@ -78,7 +88,6 @@ export async function renderTimeline(
   );
   const args = ["-v", "error", "-y"];
   for (const clip of timeline.clips) args.push("-i", ctx.abs(clip.src));
-  for (const audio of timeline.audio) args.push("-i", ctx.abs(audio.src));
 
   const w = timeline.width;
   const h = timeline.height;
@@ -98,31 +107,23 @@ export async function renderTimeline(
     `${timeline.clips.map((_c, i) => `[v${i}]`).join("")}concat=n=${timeline.clips.length}:v=1:a=0[vout]`,
   );
 
-  const audioLabels: string[] = [];
-  for (let i = 0; i < timeline.audio.length; i += 1) {
-    const audio = timeline.audio[i];
-    if (audio === undefined) continue;
-    const loudness = await measureLoudness(ctx.tools, ctx.abs(audio.src));
-    const gainDb = Number.isFinite(loudness.integratedLufs)
-      ? LIMITS.targetLufs - loudness.integratedLufs
-      : 0;
-    const chain = [`aresample=48000`, `volume=${gainDb.toFixed(2)}dB`];
-    if (loudness.truePeakDbtp + gainDb > PEAK_CEILING_DBTP) {
-      const limit = 10 ** (PEAK_CEILING_DBTP / 20);
-      chain.push(`alimiter=limit=${limit.toFixed(4)}:level=0:attack=1:release=50`);
-    }
-    chain.push(`adelay=${Math.round(audio.startSec * 1000)}:all=1`);
-    const index = timeline.clips.length + i;
-    filters.push(`[${index}:a]${chain.join(",")}[a${i}]`);
-    audioLabels.push(`[a${i}]`);
+  // The sound is mixed first: the take at the target loudness, the bed at the
+  // level it was made at. The loudness of the film is then set on the mix.
+  const mixRel = MIX_PATH;
+  await mkdir(dirname(ctx.abs(mixRel)), { recursive: true });
+  await mixAudio(ctx, timeline, totalSec, mixRel);
+  const mixLoudness = await measureLoudness(ctx.tools, ctx.abs(mixRel));
+  const gainDb = Number.isFinite(mixLoudness.integratedLufs)
+    ? LIMITS.targetLufs - mixLoudness.integratedLufs
+    : 0;
+  const chain = [`volume=${gainDb.toFixed(2)}dB`];
+  if (mixLoudness.truePeakDbtp + gainDb > PEAK_CEILING_DBTP) {
+    const limit = 10 ** (PEAK_CEILING_DBTP / 20);
+    chain.push(`alimiter=limit=${limit.toFixed(4)}:level=0:attack=1:release=50`);
   }
-  if (audioLabels.length === 0) throw new Error("The timeline has no audio: the line is mandatory");
-  const head =
-    audioLabels.length === 1
-      ? audioLabels.join("")
-      : `${audioLabels.join("")}amix=inputs=${audioLabels.length}:normalize=0,`;
+  args.push("-i", ctx.abs(mixRel));
   filters.push(
-    `${head}apad=whole_dur=${totalSec.toFixed(3)},` +
+    `[${timeline.clips.length}:a]${chain.join(",")},` +
       `atrim=duration=${totalSec.toFixed(3)},aformat=channel_layouts=stereo[aout]`,
   );
 
@@ -136,9 +137,55 @@ export async function renderTimeline(
   await runOrThrow(ctx.tools.ffmpeg, args);
 }
 
+/**
+ * The timeline's sound as one 48 kHz float WAV of `totalSec`: each take
+ * brought to the target loudness, the bed as it is, each from its start.
+ */
+async function mixAudio(
+  ctx: RunContext,
+  timeline: Timeline,
+  totalSec: number,
+  outRel: string,
+): Promise<void> {
+  if (timeline.audio.length === 0)
+    throw new Error("The timeline has no audio: the line is mandatory");
+  const args = ["-v", "error", "-y"];
+  const filters: string[] = [];
+  for (let i = 0; i < timeline.audio.length; i += 1) {
+    const audio = timeline.audio[i];
+    if (audio === undefined) continue;
+    args.push("-i", ctx.abs(audio.src));
+    let gainDb = 0;
+    if (audio.src !== BED_PATH) {
+      const loudness = await measureLoudness(ctx.tools, ctx.abs(audio.src));
+      if (Number.isFinite(loudness.integratedLufs)) {
+        gainDb = LIMITS.targetLufs - loudness.integratedLufs;
+      }
+    }
+    filters.push(
+      `[${i}:a]aresample=48000,aformat=channel_layouts=mono,volume=${gainDb.toFixed(2)}dB,` +
+        `adelay=${Math.round(audio.startSec * 1000)}:all=1[a${i}]`,
+    );
+  }
+  const labels = timeline.audio.map((_a, i) => `[a${i}]`).join("");
+  const head =
+    timeline.audio.length === 1
+      ? labels
+      : `${labels}amix=inputs=${timeline.audio.length}:normalize=0,`;
+  filters.push(
+    `${head}apad=whole_dur=${totalSec.toFixed(3)},atrim=duration=${totalSec.toFixed(3)}[mix]`,
+  );
+  args.push("-filter_complex", filters.join(";"), "-map", "[mix]");
+  args.push("-c:a", "pcm_f32le", "-ar", "48000", "-map_metadata", "-1", ...BITEXACT);
+  args.push(ctx.abs(outRel));
+  await runOrThrow(ctx.tools.ffmpeg, args);
+}
+
 export interface AssembleResult {
   timeline: Timeline;
   final: MediaRef;
+  /** Every media file written: the scene sound files, if any, and `final.mp4`. */
+  artifacts: MediaRef[];
 }
 
 export async function assembleStage(
@@ -149,11 +196,33 @@ export async function assembleStage(
   attempt: number,
 ): Promise<AssembleResult> {
   ctx.attempt("assemble", attempt);
-  const timeline = planTimeline(script, clips, take);
+  let timeline = planTimeline(script, clips, take);
+  const artifacts: MediaRef[] = [];
+  // Scene sound goes under the first build only: the second build is the
+  // film without it (SPEC.md, sections 4 and 8).
+  const establishing = timeline.clips[0];
+  const establishingClip = clips[script.shots[0].id];
+  if (ctx.options.sceneSound && attempt === 1 && establishing && establishingClip) {
+    const totalSec = timeline.clips.reduce(
+      (end, c) => Math.max(end, c.startSec + c.durationSec),
+      0,
+    );
+    const scene = await makeSceneBed(
+      ctx,
+      establishingClip,
+      establishing.durationSec,
+      totalSec,
+      attempt,
+    );
+    artifacts.push(...scene.artifacts);
+    if (scene.bed !== null) timeline = planTimeline(script, clips, take, scene.bed.path);
+  }
   await ctx.writeJson("timeline.json", timeline);
   // The talking clip starts with the first word of the raw take; the padded
   // take starts with the lead-in, so the clip waits for it (SPEC.md, section 4).
   await renderTimeline(ctx, timeline, "final.mp4", { [script.shots[1].id]: LIMITS.leadInSec });
+  artifacts.push(await ctx.media(MIX_PATH, "ffmpeg"));
   const final = await ctx.media("final.mp4", "ffmpeg");
-  return { timeline, final };
+  artifacts.push(final);
+  return { timeline, final, artifacts };
 }

@@ -295,8 +295,8 @@ function textOf(content: unknown): string {
  * The body of `POST /videos` (SPEC.md, section 11). The talking models take
  * the keyframe and the take's link in `input_references`, and no
  * `frame_images` and no duration: the clip is as long as the audio. The
- * silent models take the keyframe as the first frame, a whole number of
- * seconds and no audio. The resolution comes from the quality and what the
+ * establishing models take the keyframe as the first frame, a whole number of
+ * seconds, and `generate_audio` as the request's `sound` (v0.7). The resolution comes from the quality and what the
  * model's catalog entry offers; an aspect ratio is sent only to a model whose
  * entry lists aspect ratios.
  */
@@ -329,7 +329,7 @@ export function buildVideoBody(
     frameImages: [{ type: "image_url", imageUrl: { url: imageUrl }, frameType: "first_frame" }],
     prompt: request.prompt,
     duration: Math.max(1, Math.round(request.durationSec)),
-    generateAudio: false,
+    generateAudio: request.sound,
   };
 }
 

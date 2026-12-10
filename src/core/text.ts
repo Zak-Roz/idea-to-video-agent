@@ -354,9 +354,68 @@ export function normalizeTranscript(text: string): string[] {
     .filter((token) => token !== "");
 }
 
+/**
+ * Sound notes (SPEC.md, section 7.1, v0.7): text in square or round brackets
+ * or between asterisks, in a recognizer's transcript. Returns, per character
+ * of `text`, whether it is part of such a note. An unclosed bracket or a lone
+ * asterisk opens no note.
+ */
+function soundNoteMask(text: string): boolean[] {
+  const mask: boolean[] = Array.from({ length: text.length }, () => false);
+  for (const pattern of [/\[[^\]]*\]/g, /\([^)]*\)/g, /\*[^*]*\*/g]) {
+    for (const match of text.matchAll(pattern)) {
+      const from = match.index ?? 0;
+      for (let i = from; i < from + match[0].length; i += 1) mask[i] = true;
+    }
+  }
+  return mask;
+}
+
+const HAS_WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/**
+ * A recognizer's transcript without its notes about sounds; what is left is
+ * what it heard as words. Only ever applied to a transcript, never to the line.
+ */
+export function withoutSoundNotes(transcript: string): string {
+  const mask = soundNoteMask(transcript);
+  const kept = [...transcript].map((char, index) => (mask[index] ? " " : char)).join("");
+  return kept
+    .split(/\s+/)
+    .filter((token) => HAS_WORD_CHAR.test(token))
+    .join(" ");
+}
+
+/**
+ * The same rule on a recognizer's word timings: a word that lies inside a
+ * note, or has no letter or digit, is dropped. Notes may span several words.
+ */
+export function wordsWithoutSoundNotes<W extends { text: string }>(words: readonly W[]): W[] {
+  const offsets: number[] = [];
+  let joined = "";
+  for (const word of words) {
+    if (joined !== "") joined += " ";
+    offsets.push(joined.length);
+    joined += word.text;
+  }
+  const mask = soundNoteMask(joined);
+  return words.filter((word, index) => {
+    const from = offsets[index] ?? 0;
+    for (let i = 0; i < word.text.length; i += 1) {
+      const char = word.text[i] ?? "";
+      if (!mask[from + i] && HAS_WORD_CHAR.test(char)) return true;
+    }
+    return false;
+  });
+}
+
+/**
+ * Compares the line with a recognizer's transcript. The transcript's sound
+ * notes are removed first; the line is taken as it is.
+ */
 export function compareVerbatim(reference: string, transcript: string): VerbatimComparison {
   const referenceTokens = normalizeTranscript(reference);
-  const transcriptTokens = normalizeTranscript(transcript);
+  const transcriptTokens = normalizeTranscript(withoutSoundNotes(transcript));
   const equal =
     referenceTokens.length === transcriptTokens.length &&
     referenceTokens.every((token, index) => token === transcriptTokens[index]);

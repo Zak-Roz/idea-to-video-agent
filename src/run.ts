@@ -134,6 +134,7 @@ export async function runPipeline(request: RunRequest, deps: PipelineDeps): Prom
       quality: request.quality ?? stored.options?.quality ?? "draft",
       maxCostUsd: request.maxCostUsd ?? stored.options?.maxCostUsd ?? LIMITS.defaultMaxCostUsd,
       fresh: stored.options?.fresh ?? false,
+      sceneSound: stored.options?.sceneSound ?? true,
       rounds: roundsOf(runDir),
     };
     resume = { previous, stored };
@@ -144,6 +145,7 @@ export async function runPipeline(request: RunRequest, deps: PipelineDeps): Prom
       quality: request.quality ?? "draft",
       maxCostUsd: request.maxCostUsd ?? LIMITS.defaultMaxCostUsd,
       fresh: request.fresh ?? false,
+      sceneSound: request.sceneSound ?? true,
       rounds: 1,
     };
   }

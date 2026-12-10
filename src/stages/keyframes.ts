@@ -36,8 +36,12 @@ const QUESTIONS: Record<string, string> = {
   faceRoughlyFrontal: "The face is turned roughly toward the camera.",
   mouthClosed: "The mouth is closed.",
 };
-/** `unsure` on these fails; on the other questions it only warns. */
+/** Questions asked about the dialogue keyframe only. */
 const FACE_QUESTIONS = new Set(["faceFullyVisible", "faceRoughlyFrontal", "mouthClosed"]);
+/** `unsure` on these fails; on the other questions it only warns. */
+const STRICT_FACE_QUESTIONS = new Set(["faceFullyVisible", "faceRoughlyFrontal"]);
+/** Any answer here only warns (SPEC.md, section 7.3, v0.7). */
+const WARN_ONLY_QUESTIONS = new Set(["mouthClosed"]);
 
 function imagePrompt(script: Script, kind: ShotKind, feedback: string[]): string {
   const shot = kind === "dialogue" ? script.shots[1] : script.shots[0];
@@ -85,7 +89,12 @@ function verdictOf(answers: Record<string, unknown>): {
   for (const [key, value] of Object.entries(answers)) {
     if (key === "notes") continue;
     const answer = value as Answer;
-    if (answer === "no" || (answer === "unsure" && FACE_QUESTIONS.has(key))) {
+    if (WARN_ONLY_QUESTIONS.has(key)) {
+      if (answer !== "yes") {
+        if (verdict === "pass") verdict = "warn";
+        problems.push(`${key}: ${answer}`);
+      }
+    } else if (answer === "no" || (answer === "unsure" && STRICT_FACE_QUESTIONS.has(key))) {
       verdict = "fail";
       problems.push(`${key}: ${answer}`);
     } else if (answer === "unsure") {

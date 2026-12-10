@@ -47,6 +47,8 @@ export interface RunOptions {
   maxCostUsd: number;
   /** Read from the cache only what this run wrote itself (SPEC.md, section 9). */
   fresh: boolean;
+  /** Put the scene's own sound under the film (SPEC.md, section 4); false is `--no-sound`. */
+  sceneSound: boolean;
   /**
    * How many full sets of attempts each stage may use: 1, plus one for every
    * `--resume` after a failed gate (SPEC.md, section 8).
@@ -56,7 +58,12 @@ export interface RunOptions {
 
 /** The options stored in `input.json`; `rounds` is derived again on every resume. */
 export function storedOptions(options: RunOptions): Omit<RunOptions, "rounds"> {
-  return { quality: options.quality, maxCostUsd: options.maxCostUsd, fresh: options.fresh };
+  return {
+    quality: options.quality,
+    maxCostUsd: options.maxCostUsd,
+    fresh: options.fresh,
+    sceneSound: options.sceneSound,
+  };
 }
 
 export interface RunContextInit {

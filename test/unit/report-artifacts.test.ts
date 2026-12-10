@@ -33,7 +33,7 @@ async function context(): Promise<RunContext> {
     gateway: {} as ProviderGateway,
     models,
     tools: { ffmpeg: "ffmpeg", ffprobe: "ffprobe" },
-    options: { quality: "draft", maxCostUsd: 1, fresh: false, rounds: 1 },
+    options: { quality: "draft", maxCostUsd: 1, fresh: false, sceneSound: true, rounds: 1 },
     secrets: [],
     sleep: async () => {},
     now: () => new Date(),

@@ -5,7 +5,7 @@
  */
 import type { ModelConfig, StageName, Transcript } from "../contracts/index.js";
 import type { Services } from "./services.js";
-import { compareVerbatim } from "./text.js";
+import { compareVerbatim, wordsWithoutSoundNotes } from "./text.js";
 
 export interface VerbatimVerdict {
   passed: boolean;
@@ -28,7 +28,13 @@ export async function checkVerbatim(
 
   const listen = async (model: string): Promise<boolean> => {
     const response = await services.stt(stage, { model, audioPath });
-    const transcript: Transcript = { model, text: response.text, words: response.words };
+    // Word timings without the recognizer's notes about sounds (SPEC.md,
+    // section 7.1): a note is not a word, nor where speech starts.
+    const transcript: Transcript = {
+      model,
+      text: response.text,
+      words: wordsWithoutSoundNotes(response.words),
+    };
     transcripts.push(transcript);
     const comparison = compareVerbatim(reference, response.text);
     if (comparison.equal) {

@@ -163,7 +163,7 @@ function build(ctx: RunContext, saver: SqliteSaver) {
           need(s.take, "take"),
           s.assembleAttempt,
         );
-        return { timeline: result.timeline, artifacts: [result.final] };
+        return { timeline: result.timeline, artifacts: result.artifacts };
       }),
     )
     .addNode(
