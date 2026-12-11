@@ -1,0 +1,254 @@
+{
+  "data": [
+    {
+      "id": "assemblyai/universal-3-6-pro",
+      "name": "AssemblyAI: Universal-3.6 Pro",
+      "description": "Universal-3.6 Pro is AssemblyAI's speech-to-text model and the successor to Universal-3.5 Pro, served here through AssemblyAI's Sync API. Compared with Universal-3.5 Pro, AssemblyAI reports 30% fewer errors on short conversational...",
+      "created": 1792013919,
+      "input_modalities": [
+        {
+          "type": "audio"
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "transcription",
+          "supported_parameters": {
+            "response_format": {
+              "type": "enum",
+              "values": ["json", "verbose_json"]
+            },
+            "timestamp_granularities": {
+              "type": "array",
+              "items": {
+                "type": "enum",
+                "values": ["word", "segment"]
+              }
+            },
+            "keyterms": {
+              "type": "array",
+              "max_items": 100
+            }
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "provider_name": "AssemblyAI",
+          "provider_slug": "assemblyai",
+          "input_modalities": [
+            {
+              "type": "audio"
+            }
+          ],
+          "output_modalities": [
+            {
+              "type": "transcription",
+              "supported_parameters": {
+                "response_format": {
+                  "type": "enum",
+                  "values": ["json", "verbose_json"]
+                },
+                "timestamp_granularities": {
+                  "type": "array",
+                  "items": {
+                    "type": "enum",
+                    "values": ["word", "segment"]
+                  }
+                },
+                "keyterms": {
+                  "type": "array",
+                  "max_items": 100
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "elevenlabs/scribe-v2",
+      "name": "ElevenLabs: Scribe v2",
+      "description": "ElevenLabs Scribe v2 is a speech-to-text model that transcribes audio in 90+ languages with word-level timestamps, optional speaker diarization, and audio-event tagging.",
+      "created": 1791386190,
+      "input_modalities": [
+        {
+          "type": "audio"
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "transcription",
+          "supported_parameters": {
+            "response_format": {
+              "type": "enum",
+              "values": ["json", "verbose_json"]
+            },
+            "timestamp_granularities": {
+              "type": "array",
+              "items": {
+                "type": "enum",
+                "values": ["word", "segment"]
+              }
+            },
+            "diarize": {
+              "type": "boolean"
+            },
+            "keyterms": {
+              "type": "array",
+              "max_items": 1000
+            }
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "provider_name": "ElevenLabs",
+          "provider_slug": "elevenlabs",
+          "input_modalities": [
+            {
+              "type": "audio"
+            }
+          ],
+          "output_modalities": [
+            {
+              "type": "transcription",
+              "supported_parameters": {
+                "response_format": {
+                  "type": "enum",
+                  "values": ["json", "verbose_json"]
+                },
+                "timestamp_granularities": {
+                  "type": "array",
+                  "items": {
+                    "type": "enum",
+                    "values": ["word", "segment"]
+                  }
+                },
+                "diarize": {
+                  "type": "boolean"
+                },
+                "keyterms": {
+                  "type": "array",
+                  "max_items": 1000
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openai/whisper-large-v3",
+      "name": "OpenAI: Whisper Large V3",
+      "description": "Whisper Large V3 is OpenAI's open-source automatic speech recognition model offering both audio transcription and translation. It supports 99+ languages and accepts common audio formats including mp3, mp4, wav, webm,...",
+      "created": 1777642266,
+      "input_modalities": [
+        {
+          "type": "audio"
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "transcription",
+          "supported_parameters": {
+            "response_format": {
+              "type": "enum",
+              "values": ["json", "verbose_json"]
+            },
+            "timestamp_granularities": {
+              "type": "array",
+              "items": {
+                "type": "enum",
+                "values": ["word", "segment"]
+              }
+            }
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "provider_name": "DeepInfra",
+          "provider_slug": "deepinfra/us",
+          "input_modalities": [
+            {
+              "type": "audio"
+            }
+          ],
+          "output_modalities": [
+            {
+              "type": "transcription",
+              "supported_parameters": {
+                "response_format": {
+                  "type": "enum",
+                  "values": ["json", "verbose_json"]
+                },
+                "timestamp_granularities": {
+                  "type": "array",
+                  "items": {
+                    "type": "enum",
+                    "values": ["word", "segment"]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "provider_name": "Together",
+          "provider_slug": "together",
+          "input_modalities": [
+            {
+              "type": "audio"
+            }
+          ],
+          "output_modalities": [
+            {
+              "type": "transcription",
+              "supported_parameters": {
+                "response_format": {
+                  "type": "enum",
+                  "values": ["json", "verbose_json"]
+                },
+                "timestamp_granularities": {
+                  "type": "array",
+                  "items": {
+                    "type": "enum",
+                    "values": ["word", "segment"]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "provider_name": "Groq",
+          "provider_slug": "groq",
+          "input_modalities": [
+            {
+              "type": "audio"
+            }
+          ],
+          "output_modalities": [
+            {
+              "type": "transcription",
+              "supported_parameters": {
+                "response_format": {
+                  "type": "enum",
+                  "values": ["json", "verbose_json"]
+                },
+                "timestamp_granularities": {
+                  "type": "array",
+                  "items": {
+                    "type": "enum",
+                    "values": ["word", "segment"]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+ok    contract protected files match contract-v4
+ok    typecheck 
+ok    lint Checked 90 files in 50ms. No fixes applied.
+ok    architecture 
+ok    fakes 18 tests
+ok    unit 48 tests
+FAIL  acceptance
+      21 of 22 criteria met
+
+Acceptance criteria:
+  pass  AC-01  line extraction
+  pass  AC-02  quoted line
+  pass  AC-03  generated line
+  pass  AC-04  normalizer
+  pass  AC-05  verbatim gate
+  FAIL  AC-06  truncation
+        AC-06 truncation gate accepts a complete take with next to no silence after its last word: AssertionError: Failed: No take passed after 3 attempts: the take is cut off: it ends loud instead of dying away.
+  pass  AC-07  duration
+  pass  AC-08  shot clips
+  pass  AC-09  assembly
+  pass  AC-10  final qc
+  pass  AC-11  resume
+  pass  AC-12  cache
+  pass  AC-13  budget
+  pass  AC-14  reporting
+  pass  AC-15  preflight
+  pass  AC-16  typecheck, lint and architecture rules
+  pass  AC-17  pronunciation
+  pass  AC-18  keyframes
+  pass  AC-19  resume after failure
+  pass  AC-20  fresh
+  pass  AC-21  judge without verdict
+  pass  AC-22  provider requests
+
+21 of 22 criteria met.
+
+VERIFY: FAIL

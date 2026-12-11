@@ -1,0 +1,454 @@
+{
+  "data": [
+    {
+      "id": "anthropic/claude-sonnet-5.5",
+      "canonical_slug": "anthropic/claude-sonnet-5.5-20260928",
+      "hugging_face_id": null,
+      "is_open_weight": false,
+      "name": "Anthropic: Claude Sonnet 5.5",
+      "created": 1790618686,
+      "description": "Claude Sonnet 5.5 is Anthropic's Sonnet-class model for well-scoped everyday work, succeeding Claude Sonnet 5 as a direct upgrade. It is especially strong at building features, fixing bugs, and producing...",
+      "context_length": 1000000,
+      "architecture": {
+        "modality": "text+image+file->text",
+        "input_modalities": ["text", "image", "file"],
+        "output_modalities": ["text"],
+        "tokenizer": "Claude",
+        "instruct_type": null
+      },
+      "pricing": {
+        "prompt": "0.000002",
+        "completion": "0.00001",
+        "web_search": "0.01",
+        "input_cache_read": "0.0000001",
+        "input_cache_write": "0.0000025",
+        "input_cache_write_1h": "0.000004"
+      },
+      "top_provider": {
+        "context_length": 1000000,
+        "max_completion_tokens": 128000,
+        "is_moderated": true
+      },
+      "per_request_limits": null,
+      "supported_parameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "default_parameters": {},
+      "supported_voices": null,
+      "knowledge_cutoff": null,
+      "expiration_date": null,
+      "links": {
+        "details": "/api/v1/models/anthropic/claude-sonnet-5.5-20260928/endpoints"
+      },
+      "endpoints": [
+        "/api/v1/chat/completions",
+        "/api/v1/completions",
+        "/api/v1/messages",
+        "/api/v1/responses"
+      ],
+      "benchmarks": {
+        "design_arena": [
+          {
+            "arena": "agents",
+            "category": "androidnative",
+            "elo": 1266,
+            "win_rate": 59.4,
+            "rank": 6
+          },
+          {
+            "arena": "agents",
+            "category": "blender3d",
+            "elo": 1226,
+            "win_rate": 58.9,
+            "rank": 3
+          },
+          {
+            "arena": "agents",
+            "category": "codetovideo",
+            "elo": 1318,
+            "win_rate": 70.5,
+            "rank": 4
+          },
+          {
+            "arena": "agents",
+            "category": "fullstack",
+            "elo": 1423,
+            "win_rate": 63.1,
+            "rank": 3
+          },
+          {
+            "arena": "agents",
+            "category": "mobileapps",
+            "elo": 1249,
+            "win_rate": 56.8,
+            "rank": 9
+          },
+          {
+            "arena": "agents",
+            "category": "pdf",
+            "elo": 1258,
+            "win_rate": 59.5,
+            "rank": 11
+          },
+          {
+            "arena": "agents",
+            "category": "spreadsheet",
+            "elo": 1269,
+            "win_rate": 45.7,
+            "rank": 12
+          },
+          {
+            "arena": "agents",
+            "category": "webapps",
+            "elo": 1289,
+            "win_rate": 59.6,
+            "rank": 6
+          },
+          {
+            "arena": "models",
+            "category": "3d",
+            "elo": 1403,
+            "win_rate": 58.2,
+            "rank": 8
+          },
+          {
+            "arena": "models",
+            "category": "asciiart",
+            "elo": 1380,
+            "win_rate": 68.9,
+            "rank": 3
+          },
+          {
+            "arena": "models",
+            "category": "codecategories",
+            "elo": 1415,
+            "win_rate": 57.5,
+            "rank": 6
+          },
+          {
+            "arena": "models",
+            "category": "dataviz",
+            "elo": 1350,
+            "win_rate": 62.6,
+            "rank": 3
+          },
+          {
+            "arena": "models",
+            "category": "gamedev",
+            "elo": 1424,
+            "win_rate": 64.8,
+            "rank": 3
+          },
+          {
+            "arena": "models",
+            "category": "svg",
+            "elo": 1336,
+            "win_rate": 53.3,
+            "rank": 12
+          },
+          {
+            "arena": "models",
+            "category": "uicomponent",
+            "elo": 1366,
+            "win_rate": 61.5,
+            "rank": 2
+          },
+          {
+            "arena": "models",
+            "category": "website",
+            "elo": 1362,
+            "win_rate": 53.3,
+            "rank": 11
+          }
+        ],
+        "artificial_analysis": {
+          "intelligence_index": 55,
+          "coding_index": null,
+          "agentic_index": null,
+          "finance_and_accounting_index": 56,
+          "strategy_and_ops_index": 58,
+          "legal_index": 52,
+          "healthcare_and_medical_index": 54,
+          "engineering_index": 59,
+          "economics_index": 54,
+          "cyber_index": null,
+          "openness_index": null,
+          "multilingual_index": null,
+          "decision_index": null
+        }
+      },
+      "reasoning": {
+        "mandatory": true,
+        "supported_efforts": ["max", "xhigh", "high", "medium", "low"],
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "google/gemini-3.5-flash",
+      "canonical_slug": "google/gemini-3.5-flash-20260519",
+      "hugging_face_id": null,
+      "is_open_weight": false,
+      "name": "Google: Gemini 3.5 Flash",
+      "created": 1779193800,
+      "description": "Gemini 3.5 Flash is Google's high-efficiency multimodal model, bringing near-Pro level coding and reasoning at Flash-tier cost and speed. It is highly optimized for coding proficiency and parallel agentic execution...",
+      "context_length": 1048576,
+      "architecture": {
+        "modality": "text+image+file+audio+video->text",
+        "input_modalities": ["text", "image", "video", "file", "audio"],
+        "output_modalities": ["text"],
+        "tokenizer": "Gemini",
+        "instruct_type": null
+      },
+      "pricing": {
+        "prompt": "0.0000015",
+        "completion": "0.000009",
+        "image": "0.0000015",
+        "audio": "0.000003",
+        "input_audio_cache": "0.0000003",
+        "web_search": "0.014",
+        "internal_reasoning": "0.000009",
+        "input_cache_read": "0.00000015",
+        "input_cache_write": "0.0000000833333333333333"
+      },
+      "top_provider": {
+        "context_length": 1048576,
+        "max_completion_tokens": 65536,
+        "is_moderated": false
+      },
+      "per_request_limits": null,
+      "supported_parameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "default_parameters": {
+        "temperature": null,
+        "top_p": null,
+        "top_k": null,
+        "frequency_penalty": null,
+        "presence_penalty": null,
+        "repetition_penalty": null
+      },
+      "supported_voices": null,
+      "knowledge_cutoff": "2025-01-01",
+      "expiration_date": null,
+      "links": {
+        "details": "/api/v1/models/google/gemini-3.5-flash-20260519/endpoints"
+      },
+      "endpoints": [
+        "/api/v1/chat/completions",
+        "/api/v1/completions",
+        "/api/v1/messages",
+        "/api/v1/responses"
+      ],
+      "benchmarks": {
+        "design_arena": [
+          {
+            "arena": "agents",
+            "category": "agenticgamedev",
+            "elo": 1127,
+            "win_rate": 55.3,
+            "rank": 13
+          },
+          {
+            "arena": "agents",
+            "category": "agentichtmlslides",
+            "elo": 1162,
+            "win_rate": 45.8,
+            "rank": 6
+          },
+          {
+            "arena": "agents",
+            "category": "agenticslides",
+            "elo": 1244,
+            "win_rate": 57.5,
+            "rank": 3
+          },
+          {
+            "arena": "agents",
+            "category": "agenticslides(html)",
+            "elo": 1162,
+            "win_rate": 45.7,
+            "rank": 6
+          },
+          {
+            "arena": "agents",
+            "category": "agenticslides(python-pptx)",
+            "elo": 1242,
+            "win_rate": 57.8,
+            "rank": 2
+          },
+          {
+            "arena": "agents",
+            "category": "androidnative",
+            "elo": 1166,
+            "win_rate": 57,
+            "rank": 21
+          },
+          {
+            "arena": "agents",
+            "category": "blender3d",
+            "elo": 925,
+            "win_rate": 32.4,
+            "rank": 24
+          },
+          {
+            "arena": "agents",
+            "category": "codetovideo",
+            "elo": 1135,
+            "win_rate": 48.5,
+            "rank": 20
+          },
+          {
+            "arena": "agents",
+            "category": "fullstack",
+            "elo": 1244,
+            "win_rate": 55.7,
+            "rank": 26
+          },
+          {
+            "arena": "agents",
+            "category": "godotgamedev",
+            "elo": 1070,
+            "win_rate": 43,
+            "rank": 31
+          },
+          {
+            "arena": "agents",
+            "category": "htmlslides",
+            "elo": 1047,
+            "win_rate": 46,
+            "rank": 21
+          },
+          {
+            "arena": "agents",
+            "category": "mobileapps",
+            "elo": 1165,
+            "win_rate": 50,
+            "rank": 32
+          },
+          {
+            "arena": "agents",
+            "category": "pdf",
+            "elo": 1148,
+            "win_rate": 45.7,
+            "rank": 35
+          },
+          {
+            "arena": "agents",
+            "category": "pptxslides",
+            "elo": 1244,
+            "win_rate": 57.7,
+            "rank": 2
+          },
+          {
+            "arena": "agents",
+            "category": "python-pptxslides",
+            "elo": 1247,
+            "win_rate": 57.4,
+            "rank": 6
+          },
+          {
+            "arena": "agents",
+            "category": "spreadsheet",
+            "elo": 1038,
+            "win_rate": 20.9,
+            "rank": 37
+          },
+          {
+            "arena": "agents",
+            "category": "webapps",
+            "elo": 1163,
+            "win_rate": 51.5,
+            "rank": 30
+          },
+          {
+            "arena": "models",
+            "category": "3d",
+            "elo": 1205,
+            "win_rate": 54.9,
+            "rank": 45
+          },
+          {
+            "arena": "models",
+            "category": "asciiart",
+            "elo": 1220,
+            "win_rate": 58.3,
+            "rank": 22
+          },
+          {
+            "arena": "models",
+            "category": "codecategories",
+            "elo": 1310,
+            "win_rate": 53.8,
+            "rank": 44
+          },
+          {
+            "arena": "models",
+            "category": "dataviz",
+            "elo": 1231,
+            "win_rate": 53.3,
+            "rank": 47
+          },
+          {
+            "arena": "models",
+            "category": "gamedev",
+            "elo": 1229,
+            "win_rate": 51.6,
+            "rank": 42
+          },
+          {
+            "arena": "models",
+            "category": "svg",
+            "elo": 1298,
+            "win_rate": 57.9,
+            "rank": 20
+          },
+          {
+            "arena": "models",
+            "category": "uicomponent",
+            "elo": 1256,
+            "win_rate": 54.6,
+            "rank": 38
+          },
+          {
+            "arena": "models",
+            "category": "website",
+            "elo": 1308,
+            "win_rate": 53.8,
+            "rank": 41
+          }
+        ]
+      },
+      "reasoning": {
+        "mandatory": true,
+        "default_enabled": true,
+        "supported_efforts": ["high", "medium", "low", "minimal"],
+        "default_effort": "medium"
+      }
+    }
+  ],
+  "total_count": 474,
+  "links": {
+    "next": null
+  }
+}

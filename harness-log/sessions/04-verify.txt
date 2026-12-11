@@ -1,0 +1,31 @@
+ok    contract protected files match contract-v1
+ok    typecheck 
+ok    lint Checked 74 files in 39ms. No fixes applied.
+ok    architecture 
+ok    fakes 16 tests
+ok    unit 17 tests
+ok    acceptance 18 of 18 criteria met
+
+Acceptance criteria:
+  pass  AC-01  line extraction
+  pass  AC-02  quoted line
+  pass  AC-03  generated line
+  pass  AC-04  normalizer
+  pass  AC-05  verbatim gate
+  pass  AC-06  truncation
+  pass  AC-07  duration
+  pass  AC-08  shot clips
+  pass  AC-09  assembly
+  pass  AC-10  final qc
+  pass  AC-11  resume
+  pass  AC-12  cache
+  pass  AC-13  budget
+  pass  AC-14  reporting
+  pass  AC-15  preflight
+  pass  AC-16  typecheck, lint and architecture rules
+  pass  AC-17  pronunciation
+  pass  AC-18  keyframes
+
+18 of 18 criteria met.
+
+VERIFY: PASS
